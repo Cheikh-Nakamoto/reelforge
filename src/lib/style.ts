@@ -86,6 +86,17 @@ export const StyleSchema = z.object({
     hideCaptions: z.boolean().default(false),
     /** Share of the word the subject should hide, measured on the matte (0.3–0.5 reads best). */
     coverage: z.number().min(0.1).max(0.7).default(0.4),
+    /**
+     * 2.5D orbit during the word: the filled plate (the set without the subject) sits `depth` px behind the cutout and
+     * both turn about the vertical axis. Defaults are the largest values whose artefacts (the filled hole's halo, a held
+     * object left in the set) stayed invisible on the fixture; beyond them the plate's blur shows. 0 amplitude = off.
+     */
+    orbit: z.object({
+      /** Degrees either side, 0–6 (the default stays ≤ 2). beats.json can set one word's angle, signed. */
+      amplitude: z.number().min(0).max(6).default(1.5),
+      /** Distance in px (at 1080) between the plate and the cutout, 0–400 (the default stays ≤ 150). */
+      depth: z.number().min(0).max(400).default(80),
+    }).prefault({}),
   }).prefault({}),
   mograph: z.object({
     enabled: z.boolean().default(true),
@@ -136,10 +147,10 @@ export const StyleSchema = z.object({
     background: z.enum(["gradient", "dark"]).default("gradient"),
     /**
      * 3D transition between the picture and a scene: "portal" (inverse zoom-through, no 3D budget), "cube" (turn on the
-     * vertical axis) or "flip" (on the horizontal one). Each scene that turns spends one of `camera.max`'s 3D effects,
+     * vertical axis) "flip" (on the horizontal one) or "stack" (a pile of cards: the rush recedes and rises). Each scene that turns spends one of `camera.max`'s 3D effects,
      * at most two scenes.
      */
-    transition: z.enum(["portal", "cube", "flip"]).default("portal"),
+    transition: z.enum(["portal", "cube", "flip", "stack"]).default("portal"),
   }).prefault({}),
   camera: z.object({
     /**
@@ -162,6 +173,11 @@ export const StyleSchema = z.object({
     radius: z.number().min(0).max(120).default(44),
     /** Screen recordings (screen parts and B-roll) shown in a floating 3D phone instead of flat. */
     device: z.boolean().default(false),
+    /**
+     * Product shot (decision 23): a long screen part on a phone becomes a launch-film shot on a plain ground ("dark" or
+     * "light"), one hero per video; "none" leaves the ordinary phone. It spends one of the 3 3D effects.
+     */
+    product: z.enum(["none", "dark", "light"]).default("none"),
     /** Stage colour behind a reduced frame (when there is no B-roll). */
     stage: z.string().default("#0d1117"),
   }).prefault({}),
@@ -210,6 +226,8 @@ export const StyleSchema = z.object({
     duckDb: z.number().default(10),
     sfx: z.boolean().default(true),
     sfxDb: z.number().default(-14),
+    /** A key tick under each character a typed address shows. */
+    keys: z.boolean().default(true),
   }).prefault({}),
 });
 

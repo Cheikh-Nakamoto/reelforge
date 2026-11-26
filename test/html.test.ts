@@ -248,7 +248,7 @@ test("screen recordings play in a 3D phone", () => {
     beats: { ...beats, behind: [] }, style, format: FORMATS["9x16"], src: vertical, matte, hasCutout: false,
     devices: [{ src: "assets/part-1.mp4", start: 3, end: 8, from: 0, role: "screen" }],
   });
-  assert.match(html, /<div id="dv0" class="devstage" style="opacity:0;z-index:2">/);
+  assert.match(html, /<div id="dv0" class="devstage" style="opacity:0;z-index:4">/);
   assert.match(html, /tl\.set\("#dv0", \{ opacity: 1 \}, 3\)/);
   assert.match(html, /<video id="dv0v" src="assets\/part-1\.mp4" data-start="3" data-duration="5" data-media-start="0"/);
   assert.match(html, /tl\.fromTo\("#dv0 \.phone", \{ rotationY: 38/);
@@ -261,6 +261,16 @@ test("screen recordings play in a 3D phone", () => {
   assert.ok(!lines.some((l) => l.includes("filter") && l.includes("opacity")), "blur and opacity share a tween");
   assert.ok(!lines.some((l) => l.includes("filter") && !l.includes('"#dv0 .devblur"')), "blur only on the wrapper");
   assert.ok(!/#dv0v[^{]*\{[^}]*filter/.test(html), "never a filter on the video");
+});
+
+test("a phone that ends with the video stays hidden-by-nothing: no one-frame flash of the raw screen part", () => {
+  const style = loadStyle("tech-explainer");
+  const run = (duration: number) => buildHtml({
+    beats: { ...beats, behind: [], duration }, style, format: FORMATS["9x16"], src: vertical, matte, hasCutout: false,
+    devices: [{ src: "assets/part-1.mp4", start: 3, end: 8, from: 0, role: "screen" }],
+  });
+  assert.doesNotMatch(run(8.019), /tl\.set\("#dv0", \{ opacity: 0 \}/, "the stage holds to the last frame");
+  assert.match(run(12), /tl\.set\("#dv0", \{ opacity: 0 \}, 8\)/, "mid-video it still hides");
 });
 
 test("landing shakes never overlap: a word landing mid-shake replaces the shake in progress", () => {
@@ -538,4 +548,65 @@ test("a single entrance lasts 0.8 s at most, in every style", () => {
       }
     }
   }
+});
+
+// ---------- 2.5D orbit (ticket 0054)
+const orbitIn = { beats, style: loadStyle("reel-dynamique"), format: FORMATS["9x16"], src: vertical, matte, hasCutout: true, plates: ["bh0"] };
+
+test("no plate, no orbit: the composition keeps its flat stacks", () => {
+  const html = buildHtml({ ...orbitIn, plates: undefined });
+  assert.doesNotMatch(html, /id="orbit"|id="plate"/);
+});
+
+test("an orbit window shows the filled plate under both stacks, and turns them together", () => {
+  const html = buildHtml(orbitIn);
+  assert.match(html, /<video id="plate" src="assets\/plate\.mp4"/);
+  const orbit = html.indexOf('id="orbit"');
+  const cam = html.indexOf('id="cam"');
+  const word = html.indexOf('id="bh0"');
+  const cut = html.indexOf('id="cutcam"');
+  const end = html.indexOf("</div><!-- /orbit -->");
+  assert.ok(orbit > 0 && orbit < cam && cam < word && word < cut && cut < end, "one 3D level around footage, word and cutout");
+  assert.match(html, /#orbit \{[^}]*transform-style: preserve-3d/);
+  // One rotation, on the common level: the stacks cannot drift apart.
+  assert.match(html, /tl\.to\("#orbit", \{ rotationY: -?[\d.]+,/);
+  assert.ok(!/tl\.\w+\("#(zl-cam|zl-cut|zl-bw)"[^;]*rotation/.test(html), "no rotation on one plane alone");
+});
+
+test("the word stays between the planes: footage deepest, word halfway, cutout at 0", () => {
+  const html = buildHtml(orbitIn);
+  const z = (id: string) => Number(new RegExp(`tl\\.set\\("#${id}", \\{ z: (-?[\\d.]+)`).exec(html)?.[1]);
+  const depth = z("zl-cam");
+  assert.ok(depth < 0 && depth >= -150, `plate depth ${depth}`);
+  assert.equal(z("zl-bw"), depth / 2);
+  assert.match(html, /#zl-cam \{ z-index: 1; \}/);
+  assert.match(html, /#zl-cut \{ z-index: 3; \}/);
+  assert.ok(!/tl\.set\("#zl-cut", \{ z:/.test(html), "the cutout plane is the pivot plane");
+});
+
+test("the orbit starts and ends flat, so the cut in and out of the plate is invisible", () => {
+  const html = buildHtml(orbitIn);
+  assert.match(html, /tl\.set\("#plate-wrap", \{ opacity: 1 \}, 2\)/);
+  assert.match(html, /tl\.set\("#plate-wrap", \{ opacity: 0 \}, 3\.6\)/);
+  assert.match(html, /tl\.set\("#orbit", \{ rotationY: 0, scale: 1 \}, 3\.6\)/);
+  const up = /tl\.to\("#orbit", \{ rotationY: (-?[\d.]+), scale: ([\d.]+), duration: ([\d.]+)[^}]*\}, ([\d.]+)\)/.exec(html);
+  assert.ok(up && Math.abs(Number(up[1])) <= 2 && Number(up[4]) >= 2, String(up));
+});
+
+test("an orbit set to 0 in beats.json, or a camera effect in the window, leaves the stacks flat", () => {
+  const off = buildHtml({ ...orbitIn, beats: { ...beats, behind: [{ ...beats.behind[0], orbit: 0 }] } });
+  assert.doesNotMatch(off, /id="orbit"/);
+  const shake: Beats["fx"] = [{ id: "fx0", kind: "shake", at: 2.3, duration: 0.9, intensity: 1 } as Beats["fx"][number]];
+  const comp = buildComposition({ ...orbitIn, beats: { ...beats, fx: shake } });
+  assert.doesNotMatch(comp.html, /id="orbit"/);
+  assert.ok(comp.notes.some((n) => n.match(/orbite/i)));
+});
+
+test("under a colour pop the plate has its grey copy on the pop's cues, so the set turns grey with the rush", () => {
+  const fx = [{ id: "fx2", kind: "colorPop", at: 2, duration: 1.6 }] as Beats["fx"];
+  const html = buildHtml({ ...orbitIn, beats: { ...beats, fx } });
+  assert.match(html, /<video id="plate-bw" src="assets\/plate-bw\.mp4"/);
+  assert.match(html, /tl\.set\("#plate-bw-wrap", \{ opacity: 1 \}, 2\)/);
+  assert.match(html, /tl\.set\("#plate-bw-wrap", \{ opacity: 0 \}, 3\.6\)/);
+  assert.doesNotMatch(buildHtml(orbitIn), /plate-bw\.mp4/);
 });

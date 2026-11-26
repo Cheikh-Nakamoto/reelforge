@@ -160,8 +160,8 @@ export function contextualGraphics(words: Word[], duration: number, style: Style
   words.forEach((w, i) => {
     // URL / domain: a typed address bar.
     const dm = DOMAIN.exec(w.text.trim().toLowerCase());
-    // Typed in under a second: 1.9 s on screen leaves room for what follows.
-    if (dm) out.push({ id: "", kind: "url", ...at(w, 1.9), text: dm[1], wordId: w.id });
+    // The cursor enters and clicks the bar (about 0.8 s), then the address types itself, then the cursor leaves.
+    if (dm) out.push({ id: "", kind: "url", ...at(w, 3.4), text: dm[1], wordId: w.id });
 
     // Comparison: "X au lieu de Y", "contrairement à Y"…
     for (const ph of COMPARE) {

@@ -99,3 +99,32 @@ test("the plan only points the reviewer to MCP tools that exist", () => {
   assert.ok(named.length > 0);
   for (const t of named) assert.ok(tools.has(t), `${t} is not an MCP tool`);
 });
+
+test("a subtitle credit hallucinated on noise is marked and removable", () => {
+  const ws = W("Sous-titrage@0.1-0.9 Société@5.7-6.2 Radio-Canada@9.3-10");
+  const marked = markWords(ws, P);
+  assert.equal(kept(marked), "");
+  assert.ok(marked.every((w) => w.reason === "hallucination"));
+});
+
+test("a sentence looped at a regular period is marked, a real refrain at irregular spacing is not", () => {
+  const loop = W(
+    "Je@0-0.2 vais@0.3-0.5 faire@0.6-0.9 ça.@1-1.3 Je@2-2.2 vais@2.3-2.5 faire@2.6-2.9 ça.@3-3.3 " +
+      "Je@4-4.2 vais@4.3-4.5 faire@4.6-4.9 ça.@5-5.3 Je@6-6.2 vais@6.3-6.5 faire@6.6-6.9 ça.@7-7.3",
+  );
+  assert.equal(kept(markWords(loop, P)), "");
+  const refrain = W(
+    "Je@0-0.2 vais@0.3-0.5 faire@0.6-0.9 ça.@1-1.3 Bon@3-3.2 alors@3.3-3.6 voilà.@3.7-4 Je@4.1-4.3 vais@4.4-4.6 faire@4.7-5 ça.@5.1-5.4 " +
+      "Ensuite@9-9.5 on@9.6-9.8 part.@9.9-10.2 Je@14-14.2 vais@14.3-14.5 faire@14.6-14.9 ça.@15-15.3",
+  );
+  assert.equal(markWords(refrain, P).filter((w) => w.reason === "hallucination").length, 0);
+});
+
+test("a rush with no usable word keeps its whole length and shows no caption", () => {
+  const ws = W("Sous-titrage@0.1-0.9 Société@5.7-6.2 Radio-Canada@9.3-10");
+  const plan = makePlan(ws, [], 12, P);
+  assert.deepEqual(plan.keep, [{ start: 0, end: 12 }]);
+  assert.equal(plan.keptDuration, 12);
+  assert.equal(remapWords(plan).length, 0);
+  assert.deepEqual(makePlan([], [], 8, P).keep, [{ start: 0, end: 8 }]);
+});

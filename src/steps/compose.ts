@@ -8,6 +8,7 @@ import type { Word } from "../lib/words.js";
 import type { CutPlan } from "./cutplan.js";
 import { beatsSummary, BeatsSchema, behindWhooshAt, matteWindowFor, proposeBeats, type Beats } from "./beats.js";
 import { buildComposition, computeLayout, FORMATS, type Format } from "./html.js";
+import { assemblePlate } from "./plate.js";
 import { alphaMask, assembleSubject, matteWindow, recordWindows, type MatteReport, type MatteWindow } from "./matte.js";
 import type { Mask, Placement } from "./placement.js";
 import type { DeviceSlot } from "./stage.js";
@@ -32,13 +33,23 @@ export async function proposeCompose(project: Project, style: Style, log: (m: st
   const { duration } = await ffprobe(video);
   const rms = await rmsEnvelope(video);
   const windows: MatteWindow[] = [];
+  const layout = loadAssembly(project);
+  // Shapes of the recordings that become devices (screen parts, then B-roll under a bubble), so beats can tell a
+  // browser from a phone before it proposes a camera.
+  const aspects: number[] = [];
+  const shapeOf = async (file: string) => {
+    const p = await ffprobe(file);
+    return p.rotation % 180 === 90 ? p.height / p.width : p.width / p.height;
+  };
+  for (const p of layout.parts) if (p.kind === "screen") aspects.push(await shapeOf(resolveBroll(p.name)));
+  for (const f of layout.frames) if (f.broll) aspects.push(await shapeOf(resolveBroll(f.broll.src)));
   const beats = await proposeBeats(words, rms, duration, style, loadMatte(project), async (s, e) => {
     log(`[matte] fenêtre ${s.toFixed(2)}–${e.toFixed(2)} s…`);
     const w = await matteWindow(project, s, e);
     windows.push(w);
     log(`[matte] fenêtre ${s.toFixed(2)}–${e.toFixed(2)} s : ${w.verdict} (${w.seconds}s, oscillation ${w.meanOscillation})`);
     return { ok: w.verdict === "ok", why: w.verdict === "lost" ? "sujet perdu" : w.verdict === "flicker" ? "scintillement" : undefined };
-  }, cutInstants(project), loadAssembly(project));
+  }, cutInstants(project), { ...layout, aspects });
   if (windows.length) recordWindows(project, windows);
   const path = project.path("compose", "beats.json");
   writeJson(path, beats);
@@ -86,11 +97,15 @@ async function ensureCutout(project: Project, beats: Beats) {
   const notes: string[] = [];
   const windows: MatteWindow[] = [];
   const kept: Beats["behind"] = [];
+  const plated: string[] = [];
   for (const b of beats.behind) {
     const mw = matteWindowFor(b);
     const w = await matteWindow(project, mw.start, mw.end);
     windows.push(w);
-    if (w.verdict === "ok") kept.push(b);
+    if (w.verdict === "ok") {
+      kept.push(b);
+      if (w.plate) plated.push(b.id);
+    }
     else notes.push(`Mot derrière « ${b.text} » (${b.start.toFixed(1)} s) retiré : détourage ${w.verdict === "lost" ? "perdu" : "instable"}.`);
   }
   // A colour pop needs the subject matted over its whole window, or the subject would turn grey with the world.
@@ -110,7 +125,8 @@ async function ensureCutout(project: Project, beats: Beats) {
   if (windows.length) recordWindows(project, windows);
   const needsCutout = kept.length || fx.some((f) => f.kind === "colorPop");
   const subject = needsCutout ? await assembleSubject(project, windows) : null;
-  return { behind: kept, fx, subject, notes };
+  const plate = plated.length ? await assemblePlate(project, windows) : null;
+  return { behind: kept, fx, subject, plate, plated: plate ? plated : [], notes };
 }
 
 /** Replace beats.json with an edited version (validated), e.g. from the reviewing LLM. */
@@ -142,16 +158,16 @@ export async function applyCompose(
   const dirs = formats.map((f) => join(project.stepDir("compose"), f));
 
   await cached(project, "compose", {
-    code: codeOf(import.meta.url, "./beats.js", "./html.js", "./placement.js", "./look.js", "./effects.js", "./stage.js", "./contextual.js", "./seams.js", "./browser.js", "./cards.js", "./rig.js", "./transitions.js", "../lib/nudge.js"),
+    code: codeOf(import.meta.url, "./beats.js", "./html.js", "./placement.js", "./look.js", "./effects.js", "./stage.js", "./contextual.js", "./seams.js", "./browser.js", "./cards.js", "./rig.js", "./transitions.js", "./orbit.js", "./plate.js", "../lib/nudge.js"),
     inputs: [cut, beatsPath],
     params: { formats, style, check: opts.check !== false },
-    version: 6,
+    version: 7,
     outputs: [report, project.path("compose", "final-beats.json"), ...dirs.flatMap((d) => [join(d, "index.html"), join(d, "ledger.json")])],
     force: opts.force,
   }, async () => {
     const beats = BeatsSchema.parse(readJson<Beats>(beatsPath));
     const needsMatte = beats.behind.length || beats.fx.some((f) => f.kind === "colorPop");
-    const cutout = needsMatte ? await ensureCutout(project, beats) : { behind: [], fx: beats.fx, subject: null, notes: [] };
+    const cutout = needsMatte ? await ensureCutout(project, beats) : { behind: [], fx: beats.fx, subject: null, plate: null, plated: [] as string[], notes: [] };
     beats.behind = cutout.behind;
     beats.fx = cutout.fx;
     const subject = cutout.subject;
@@ -176,6 +192,7 @@ export async function applyCompose(
     // Bake the style's look once into the footage and the cutout, with the same filter chain.
     let footage = cut;
     let cutoutFile = subject;
+    let plateFile = cutout.plate;
     const look = lookFilter(style);
     if (look) {
       footage = project.path("compose", "graded.mp4");
@@ -183,6 +200,12 @@ export async function applyCompose(
       if (subject) {
         cutoutFile = project.path("compose", "graded-subject.webm");
         await gradeCutout(subject, cutoutFile, look);
+      }
+      // The plate takes the rush's own chain (decision 8): it replaces the rush under the cutout during an orbit.
+      if (plateFile) {
+        const graded = project.path("compose", "graded-plate.mp4");
+        await gradeVideo(plateFile, graded, look);
+        plateFile = graded;
       }
     }
     // RGB splits and glitches are drawn into the footage here, inside their windows only (see fxBakeFilter).
@@ -203,6 +226,7 @@ export async function applyCompose(
       mkdirSync(assets, { recursive: true });
       linkOrCopy(footage, join(assets, "cut.mp4"));
       if (cutoutFile) linkOrCopy(cutoutFile, join(assets, "subject.webm"));
+      if (plateFile) linkOrCopy(plateFile, join(assets, "plate.mp4"));
       copyFileSync(join(ROOT, "node_modules", "gsap", "dist", "gsap.min.js"), join(assets, "gsap.min.js"));
       const layout = computeLayout(src, f, matte?.centerX ?? 0.5);
       if (layout.mode === "pillar") await blurredBackground(footage, join(assets, "bg.mp4"), f);
@@ -237,9 +261,12 @@ export async function applyCompose(
         devices.forEach((d, i) => (d.kind = pick.kinds[i]));
         for (const n of pick.notes) if (!cutout.notes.includes(n)) cutout.notes.push(n);
       }
-      if (subject && beats.fx.some((f) => f.kind === "colorPop")) await blackAndWhite(footage, join(assets, "bw.mp4"));
+      if (subject && beats.fx.some((f) => f.kind === "colorPop")) {
+        await blackAndWhite(footage, join(assets, "bw.mp4"));
+        if (plateFile) await blackAndWhite(plateFile, join(assets, "plate-bw.mp4"));
+      }
       writeJson(join(dir, "hyperframes.json"), { paths: { blocks: "compositions", components: "compositions/components", assets: "assets" }, media: { autoProxy: true } });
-      let comp = buildComposition({ beats, style, format: f, src, matte, hasCutout, masks, devices });
+      let comp = buildComposition({ beats, style, format: f, src, matte, hasCutout, masks, devices, plates: plateFile ? cutout.plated : undefined });
       // A word with no readable place (too small, an end letter hidden…) is dropped, not shipped badly.
       const bad = Object.entries(comp.placements).filter(([, p]) => !p.ok).map(([id]) => id);
       if (bad.length) {
@@ -258,7 +285,7 @@ export async function applyCompose(
           behind: beats.behind.filter((b) => !bad.includes(b.id)),
           fx: beats.fx.filter((x) => x.kind !== "colorPop" || !dropped.some((b) => Math.abs(b.start - x.at) < 0.05)),
         };
-        comp = buildComposition({ beats: fewer, style, format: f, src, matte, hasCutout, masks, devices });
+        comp = buildComposition({ beats: fewer, style, format: f, src, matte, hasCutout, masks, devices, plates: plateFile ? cutout.plated : undefined });
       }
       placements[fid] = comp.placements;
       // Same beats in every format: one note each, not one per format.

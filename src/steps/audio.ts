@@ -6,6 +6,7 @@ import { kindLevels, measureSfx, sfxCatalog } from "../lib/sfx.js";
 import { cached, Project, readJson, ROOT, writeJson, codeOf } from "../lib/project.js";
 import type { Style } from "../lib/style.js";
 import type { Beats } from "./beats.js";
+import { cursorClickCues } from "./cursor.js";
 
 const AUDIO_EXT = /\.(wav|mp3|m4a|aac|flac|ogg|opus)$/i;
 const SFX_DIR = join(ROOT, "assets", "sfx");
@@ -30,6 +31,12 @@ const SYNTH: Record<Beats["sfx"][number]["kind"], { d: number; src: string; af: 
     d: 0.05,
     src: "aevalsrc='0.7*sin(2*PI*2400*t)*exp(-t*160)':d=0.05",
     af: "highpass=f=800",
+  },
+  // A key tick: a short, dry knock (low body and a bright edge), softer than a click. Measured like any other file.
+  key: {
+    d: 0.04,
+    src: "aevalsrc='0.6*sin(2*PI*900*t)*exp(-t*220)+0.25*(random(0)-0.5)*exp(-t*400)':d=0.04",
+    af: "highpass=f=300",
   },
   glitch: {
     d: 0.35,
@@ -115,7 +122,7 @@ export async function audio(project: Project, style: Style, opts: { force?: bool
   const reportPath = project.path("audio", "audio.json");
   const music = pickMusic(style);
   // The SFX library is an input too: fetching it (scripts/fetch-sfx.sh) re-mixes.
-  const library = ["whoosh", "pop", "hit", "click", "glitch"].map((k) => join(SFX_DIR, k)).filter((d) => existsSync(d))
+  const library = ["whoosh", "pop", "hit", "click", "key", "glitch"].map((k) => join(SFX_DIR, k)).filter((d) => existsSync(d))
     .flatMap((d) => readdirSync(d).filter((f) => AUDIO_EXT.test(f)).map((f) => join(d, f)));
 
   const res = await cached(project, "audio", {
@@ -160,7 +167,9 @@ export async function audio(project: Project, style: Style, opts: { force?: bool
     const catalog = await sfxCatalog(SFX_DIR);
     const levels = kindLevels(catalog);
     let idx = music ? 2 : 1;
-    for (const cue of beats.sfx ?? []) {
+    // Clicks of the cursor tracks the cue list does not have yet (the editor added them after the proposal).
+    const cues = [...(beats.sfx ?? []), ...cursorClickCues(beats.cursor ?? [], beats.sfx ?? [])];
+    for (const cue of cues) {
       const f = await sfxFile(cue.kind, join(dir, "sfx"), sfxUsed.filter((u) => u.kind === cue.kind).length);
       const info = catalog[f.source] ?? (await measureSfx(f.path));
       // A cue is the instant the sound lands: a whoosh's peak, any other sound's attack. A sound whose lead-in

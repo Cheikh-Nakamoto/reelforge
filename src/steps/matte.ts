@@ -4,6 +4,7 @@ import { hyperframes, run } from "../lib/exec.js";
 import { detectGpu, gpuMode, planGpu } from "../lib/gpu.js";
 import { ffprobe, runBinary } from "../lib/ffmpeg.js";
 import { streamGrayFrames } from "../lib/frames.js";
+import { fillPlate } from "./plate.js";
 import { cached, Project, readJson, writeJson } from "../lib/project.js";
 
 export interface Range {
@@ -43,6 +44,8 @@ export interface MatteWindow {
   lost: Range[];
   meanOscillation: number;
   seconds: number;
+  /** The set without the subject, hole filled (opaque mp4): the far plane of the 2.5D orbit. */
+  plate?: string;
 }
 
 export interface MatteReport extends MatteSurvey {
@@ -148,9 +151,10 @@ export async function matteWindow(project: Project, start: number, end: number):
   // A window is only valid for the cut it was matted from: a new cut plan moves different frames to these times.
   const st = statSync(src);
   const source = `${st.size}:${st.mtimeMs}`;
+  // `version` 3 (grow 2 px): the window also carries the filled plate (ticket 0054); a window cached without one is matted again.
   if (existsSync(meta)) {
-    const prev = readJson<MatteWindow & { source?: string }>(meta);
-    if (prev.source === source) return prev;
+    const prev = readJson<MatteWindow & { source?: string; version?: number }>(meta);
+    if (prev.source === source && prev.version === 3 && prev.plate && existsSync(prev.plate)) return prev;
   }
 
   const t0 = Date.now();
@@ -160,7 +164,11 @@ export async function matteWindow(project: Project, start: number, end: number):
     "-v", "error", "-y", "-ss", s.toFixed(3), "-i", src, "-t", (e - s).toFixed(3), "-an",
     "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", clip,
   ]);
-  await removeBackground([clip, "-o", file, "--quality", "best"]);
+  // `-b` writes the inverse plate in the same pass: no extra matte time, only the FFmpeg fill (~7 s per 1.8 s).
+  const hole = join(dir, `${key}-hole.webm`);
+  const plate = join(dir, `${key}-plate.mp4`);
+  await removeBackground([clip, "-o", file, "-b", hole, "--quality", "best"]);
+  await fillPlate(hole, plate);
   const a = await analyzeStability(clip, file);
   const shift = (r: Range) => ({ ...r, start: round(r.start + s), end: round(r.end + s) });
   const win: MatteWindow = {
@@ -172,8 +180,9 @@ export async function matteWindow(project: Project, start: number, end: number):
     lost: a.lost.map(shift),
     meanOscillation: a.meanOscillation,
     seconds: Math.round((Date.now() - t0) / 100) / 10,
+    plate,
   };
-  writeJson(meta, { ...win, source });
+  writeJson(meta, { ...win, source, version: 3 });
   return win;
 }
 

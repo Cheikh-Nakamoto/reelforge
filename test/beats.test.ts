@@ -51,3 +51,44 @@ test("the review summary warns of a hand-edited whip under a behind-word", () =>
   const framed = beatsSummary({ ...b, fx: [], frames: [{ id: "fr0", mode: "card", start: 3, end: 5 }] });
   assert.match(framed, /⚠ Mot derrière « 2000 » dans la réduction de cadre fr0/);
 });
+
+test("a landscape screen recording gets no default dolly: it will be a browser, which carries its own 3D effect", async () => {
+  const words = W("voici le site que nous avons construit ensemble pour vous aujourd'hui");
+  const parts = [
+    { name: "face", kind: "face" as const, start: 0, end: 3 },
+    { name: "site", kind: "screen" as const, start: 3, end: 9 },
+  ];
+  const style = loadStyle("reel-dynamique");
+  const phone = await proposeBeats(words, [], 10, style, null, undefined, [], { parts: [parts[0], { ...parts[1], end: 5 }], frames: [], aspects: [0.46] });
+  assert.ok(phone.camera.some((c) => c.target === "dv0"), "a short portrait recording keeps its dolly");
+  const site = await proposeBeats(words, [], 10, style, null, undefined, [], { parts, frames: [], aspects: [1.78] });
+  assert.ok(!site.camera.some((c) => c.target === "dv0"), JSON.stringify(site.camera));
+});
+
+test("a long screen recording on a phone gets no default dolly: it becomes the product shot, which has its own camera", async () => {
+  const words = W("voici l'application que nous avons construite ensemble pour vous aujourd'hui");
+  const parts = [
+    { name: "face", kind: "face" as const, start: 0, end: 3 },
+    { name: "app", kind: "screen" as const, start: 3, end: 9 },
+  ];
+  const style = loadStyle("reel-dynamique");
+  const long = await proposeBeats(words, [], 10, style, null, undefined, [], { parts, frames: [], aspects: [0.46] });
+  assert.ok(!long.camera.some((c) => c.target === "dv0"), JSON.stringify(long.camera));
+  const short = await proposeBeats(words, [], 10, style, null, undefined, [], { parts: [parts[0], { ...parts[1], end: 6 }], frames: [], aspects: [0.46] });
+  assert.ok(short.camera.some((c) => c.target === "dv0"), "a 3 s part is too short for a product shot: it keeps its dolly");
+  const off = await proposeBeats(words, [], 10, { ...style, frame: { ...style.frame, product: "none" } }, null, undefined, [], { parts, frames: [], aspects: [0.46] });
+  assert.ok(off.camera.some((c) => c.target === "dv0"), "no product shot in this style: the dolly stays");
+});
+
+test("a click is never buried under another cue: the other cue moves before it", async () => {
+  const { separateClicks } = await import("../src/steps/beats.js");
+  const sfx: Beats["sfx"] = [
+    { id: "", kind: "hit", at: 15.823 }, { id: "", kind: "click", at: 15.85 },
+    { id: "", kind: "key", at: 15.93 }, { id: "", kind: "pop", at: 20 },
+  ];
+  separateClicks(sfx);
+  assert.ok(sfx[1].at - sfx[0].at >= 0.15, `hit ${sfx[0].at} vs click ${sfx[1].at}`);
+  assert.equal(sfx[1].at, 15.85, "the click stays on the press");
+  assert.equal(sfx[2].at, 15.93, "typing ticks stay");
+  assert.equal(sfx[3].at, 20);
+});

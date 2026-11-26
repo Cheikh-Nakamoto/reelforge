@@ -105,7 +105,7 @@ test("the composition: a browser window in perspective, scrolling on its page, h
     hovers: [{ id: "h0", target: "dv0", at: 6, duration: 1.2, x: 0.3, y: 0.9, w: 0.2, h: 0.08, label: "Prix" }],
   };
   const out = html(beats, [{ ...slot, kind: "browser", aspect: 16 / 9 }]);
-  assert.match(out, /<div id="dv0" class="devstage" style="opacity:0;z-index:2">/);
+  assert.match(out, /<div id="dv0" class="devstage" style="opacity:0;z-index:4">/);
   assert.match(out, /class="browser"/);
   assert.equal((out.match(/class="bdot"/g) ?? []).length, 3, "three pastilles");
   assert.match(out, /class="btab"/);

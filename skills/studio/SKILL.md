@@ -61,7 +61,12 @@ the user can select (`/mcp__studio__demo-produit`, `/mcp__studio__questionnaire`
    `studio_beats { action: "show" }` and review:
    - behind-words are the *embed* (`captions-overlay`), the scarce peak: 1–3 words that carry the message (a
      number, the key noun, the payoff), one per sentence at most, never two on screen together, a beat apart. Not a
-     filler verb. The captions are the *rail*: every kept word, verbatim, the key word as its inline punch;
+     filler verb. The captions are the *rail*: every kept word, verbatim, the key word as its inline punch. Each
+     behind-word also turns the set in 2.5D (the *orbit*: the filled plate of the set behind the cutout, ≤ ±1,5°, 80 px
+     deep, opposite ways word after word). Set `orbit` on a `behind` entry of `beats.json` to change one word's
+     angle (degrees, signed, ±6 at most) or `0` to cut it, in particular when the speaker holds an object (a phone)
+     that the matte put in the set: it would slide against the hand. A shake, zoom punch, whip, ladder, colour pop,
+     RGB split or glitch inside the word's window cancels its orbit (the summary and the notes say so);
    - counter labels read naturally ("euros par mois"), callouts and badges sit on the right words;
    - contextual graphics: `hook` (opening title: two words that say what the video is about; rewrite `items` if the
      pick is weak), `url` (typed address bar), `question`, `compare` (A vs B), `definition`, `cta` (last third).
@@ -95,16 +100,20 @@ the user can select (`/mcp__studio__demo-produit`, `/mcp__studio__questionnaire`
      compose drops the others and writes why in the notes. A phone with a move gives up its own slow turn. Never
      aimed at the rush, which keeps `.cam`, `.push`, `.shake` and `.drift`. `crane` is the reserved upward vector,
      `truck` and `orbit` follow the film's current (left), `dolly` is a push (Z forward);
-   - `scenes[].transition` (`portal`, `cube`, `flip`): how the picture hands over to a typography scene and back.
+   - `scenes[].transition` (`portal`, `cube`, `flip`, `stack`): how the picture hands over to a typography scene and back.
      `portal` (default, absent field) is the inverse zoom-through. `cube` (vertical axis, to the left) and `flip`
-     (horizontal axis, upward) turn the rush and the scene as two faces of one solid, joined by a hard cut in
+     (horizontal axis, upward) turn, and `stack` (a pile of cards: the rush recedes in Z while it rises, the scene
+     arrives from the front and rises into place) turns, the rush and the scene as two faces of one solid, joined by a hard cut in
      mid-turn (0.3 s out, 0.45 s in), the rush hidden while the scene is on. Default from the style
      (`scenes.transition`): the first two scenes that fit, one kind per film (repeat it, do not mix); each scene that
      turns spends one of the 3 3D effects, so the rig gets what is left and skips that scene. Keep it on a scene
      that lands a punchline, set `portal` on one that follows a busy stretch. Compose drops a turn (and says why in
      the notes) when the budget is spent, when the rush has no room (scene within 0.35 s of the start, within 0.5 s
      of the end), when a shake, zoom punch, whip or ladder or a behind-word plays under the turn, and two scenes
-     that touch turn as one. Assembly junctions are not concerned: they stay FFmpeg xfades (see ticket 0013);
+     that touch turn as one. No caption plays under a scene or its exit (0.2 s portal, 0.3 s turn): a group starting
+     there is not composed, so check that a spoken word at the end of a scene is not left without a caption. Review
+     rule for a new kind: frames every 2 frames around both seams, in 9:16 and 16:9, one side at a time, no
+     caption seen through the scene, then the vector rows of seam-gate. Assembly junctions are not concerned: they stay FFmpeg xfades (see ticket 0013);
    - `spaces` (the 3D **card space**: UI cards "exploded" in depth, with one camera travelling from card to card): each
      `{ id, start, end, cards: [{ id, kind, text, items?, value?, suffix?, label?, at? }], reason? }` is one sequence of
      2 to 6 cards, same kinds and fields as `mographs`. Default: three to five neighbouring graphics (counter, list,
@@ -116,8 +125,14 @@ the user can select (`/mcp__studio__demo-produit`, `/mcp__studio__questionnaire`
      together in the current. Review: keep it where the speech lists or builds up (figures, a definition, a
      comparison), put each `at` on the word that names the card (the stops are then 1 s apart at least, 0.4 s of
      reading on the last), delete it on a calm sentence; the rush plays underneath, so check the face is not hidden
-     for long (shorten the window or add a `frames` card). No model crops interface elements (decision 2), so a card
-     is a graphic, not a cut-out of a recording. Compose drops a sequence (and says why in the notes) that overlaps a
+     for long (shorten the window or add a `frames` card). A card can show a **rectangle of a screen recording** as
+     video instead of text: `crop: { part, from, x, y, w, h }` on the card (`part` = the name of a `kind: screen`
+     part, `from` = the second of the recording where the clip starts, `x y w h` = positions of the page from 0 to 1,
+     as for `hovers`). No model finds interface elements (decision 2): pull a frame of the recording at `from`
+     (`ffmpeg -ss <t> -i <recording> -frames:v 1 f.png`), look at it, read the box as fractions with a margin of
+     about 1 %, and keep the text as a fallback label. Compose drops a card whose part is not mounted (it needs
+     `frame.device`) or whose rectangle leaves the page, with a note, and the sequence with it when fewer than 2 cards
+     are left; look at a rendered frame to check the crop shows the element. Compose drops a sequence (and says why in the notes) that overlaps a
      scene, a behind-word, a loose graphic, a phone or browser or another sequence, that is too short for its cards,
      or past the budget; the rig then gets what is left;
    - `devices` and `hovers` (the 3D **browser**): a screen recording shows in a phone or in a desktop window in
@@ -135,6 +150,30 @@ the user can select (`/mcp__studio__demo-produit`, `/mcp__studio__questionnaire`
      time, 0.4 s at least, outside the window's entry and exit (0.8 s after its start, 0.45 s before its end); compose
      drops the others and says why in the notes. After composing, check a rendered frame: the frame must sit on the
      element, not beside it;
+   - `cursor` (the oversized cursor on a screen recording): `cursor: [{ id, target: "dv<i>", points: [{ x, y, at,
+     click? }] }]`, positions of the screen from 0 to 1 (`x`, `y` = the arrow's **tip**; on a browser, of its viewport,
+     not of the scrolling page). It enters from below the screen before the first point, glides from point to point
+     and leaves after the last; a `click` taps and sounds (audio.ts adds the click sound). No model finds interface
+     elements, so you place a point by looking: pull a frame of the recording at the instant the speaker names the
+     element (`ffmpeg -ss <t> -i <recording> -frames:v 1 f.png`), read the element's centre as fractions of the picture,
+     and put `at` on that word. Click on what the recording shows reacting (the button that changes in the next frames),
+     never before the cursor has arrived (leave 0.3 s between two points), and no click in the first 0.8 s of the
+     window. After composing, look at a rendered frame at each click: the tip must sit on the element, in the
+     clear: captions paint over a device's screen, so on a 9:16 phone click an element above or below the caption
+     band (a click at mid-screen was hidden under the caption). The url bar and
+     the CTA graphics bring their own cursor (it clicks, and the click starts the typing or the press); the typing
+     rhythm is seeded by the text, and `audio.keys` (style) adds a key tick under each character;
+   - `products` (the **product shot**, ticket 0017): a screen recording on a phone, lit like a launch film. Default
+     (style `frame.product`, `dark` in `reel-dynamique`): the first screen *part* on a phone that lasts 4 s or more,
+     one hero per video; B-roll under a bubble, short parts and browsers stay as they are. Shape: plain ground, one
+     slow orbit that ends square to the screen, one pass of light over the glass, a contact shadow, a reflection on the
+     floor, then a 1.4 s macro push into the screen. It has its own camera, so the rig skips it, and it spends one of the
+     3 3D effects. Edit with `products: [{ id, target: "dv<i>", background: "dark" | "light" | "none", title? }]`: the
+     list replaces the default (name every slot you want; `none` refuses the default on one), `title` (18 letters at
+     most) is revealed letter by letter, left of the phone in 16:9, above it in 9:16. Review: pick the ground from the
+     brand (`light` for a bright, clean app; `dark` otherwise), write a title only if the recording has a name worth
+     reading (never invent a claim), and look at a frame of the orbit and one at the start of the push: the screen must
+     stay readable (a recording with small text needs a shorter orbit: set a shorter part, not a smaller phone);
    - `notes`: unstable matte windows are reported there. **Never** put a behind-word back on a range the notes
      flag as unstable; tell the user the shot is too fast or the background too busy instead.
    Correct with `studio_beats { action: "set", beats }` (send the whole object back).

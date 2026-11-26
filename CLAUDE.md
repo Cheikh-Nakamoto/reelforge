@@ -52,7 +52,10 @@ films/<name>/           hand-made films with no rush (music only): setup, storyb
    z 3); each stack is `.frame > .cam > .push > .shake`, every level moved on both stacks at once. The cutout must not
    sit inside the footage's element: that element's z-index makes a stacking context and the word would paint over
    the face (it did, in the first render). Camera moves target the `.cam` / `.push` classes so both stacks move
-   identically. Test: `test/html.test.ts`.
+   identically. Test: `test/html.test.ts`. During a behind-word's orbit (`orbit.ts`, ticket 0054) a common `preserve-3d` level `#orbit`
+   wraps footage, word and cutout, each on its own plane (`#zl-cam` at -depth, `#zl-bw` at -depth/2, `#zl-cut` at 0; their
+   z-index stays on these wrappers, so the word stays between the planes), and the footage stack shows the filled plate
+   (`plate.ts`, same `look.ts` chain) instead of the rush. Planes are flat outside the window.
 7. **Behind-words are placed on the real matte.** `placement.ts` samples the cutout's alpha three times per word
    and picks the size and height where the subject hides ~40 % of the letters (style `behind.coverage`), above
    the captions. Estimating from the head box alone put words 75 % behind the head. Unreadable placements become
@@ -90,7 +93,8 @@ films/<name>/           hand-made films with no rush (music only): setup, storyb
    stacks; pixel effects on the footage are baked by FFmpeg (the colour pop's black-and-white copy under the cutout;
    RGB split and glitch, decision 20); flash and light leaks are overlay divs. Layers with no cutout twin (graphics,
    type, stage scenes) may use CSS filters such as blur, blend modes and shaders (decision 21). `effects.ts` picks
-   effects under a density budget.
+   effects under a density budget. The orbit turns both stacks together on `#orbit` (never one alone); a camera effect or a baked effect (colour pop,
+   RGB split, glitch) in a word's window cancels that word's orbit, as camera effects never overlap on one layer.
 15. **Sound is mixed outside HyperFrames.** The composition is silent; `audio.ts` builds the mix (denoise,
    compression, two-pass loudnorm to −16 LUFS, sidechain ducking, synthesised SFX) and `render.ts` muxes it.
    This keeps loudness exact and measurable (`ebur128`).
@@ -139,7 +143,7 @@ films/<name>/           hand-made films with no rush (music only): setup, storyb
    HyperFrames 0.8.188. At most 3 3D effects per video, on the strong beats the contextual graphics already pick
    (decision 10); anything more is set by hand in `beats.json` (decision 2). Footage parallax (ticket 0012) is worth
    its extra matte time (decision 21).
-23. **A GPU is used when it exists, never required** (the maintainer's call, 2026-10-31). `lib/gpu.ts` probes locally
+24. **A GPU is used when it exists, never required** (the maintainer's call, 2026-10-31). `lib/gpu.ts` probes locally
    (`nvidia-smi`, `lspci`, `/dev/dri`, `ffmpeg -encoders`; decision 17) and `planGpu` is pure. What HyperFrames 0.8.188
    really accelerates: the matte through ONNX `--device cuda` (opt-in via `HYPERFRAMES_CUDA=1`, NVIDIA only; CoreML is
    automatic on Apple Silicon), `render --gpu` (hardware H.264: NVENC, VAAPI, QSV, AMF, VideoToolbox), and Chrome
@@ -149,6 +153,25 @@ films/<name>/           hand-made films with no rush (music only): setup, storyb
    matte falls back to the CPU in `auto`. Cache: the picture key and render params include the GPU flags only when
    hardware is used (encoder and GL change the bitstream); the matte key does not (same model, float rounding only,
    unmeasured). `receipt.json` carries a `gpu` block; `studio_doctor` prints it. Decisions 5 and 20 stand on CPU.
+   Measured on the Intel HD 620 (ticket 0052, fixture 9:16, 17.1 s, `standard`): `--gpu` picks `h264_vaapi`, renders
+   without fallback, 92 s then 136 s against 133–144 s on libx264 (capture dominates, so the gain is not reliable);
+   27.1 MB against 14.3 MB; against a lossless render PSNR 47.5 dB (libx264 46.2) and SSIM 0.9916 (0.9916). Quality
+   does not drop, so `auto` keeps `--gpu`; the file is twice as big. Chrome's GL probe stays on software there. CUDA
+   matte and NVENC are still unmeasured (no NVIDIA machine).
+25. **Pixabay and Freesound for media search, Earshot as an optional refinement** (the maintainer's call, 2026-11-01,
+   revised 2026-11-02: Openverse's API was unreachable from the maintainer's network). A new, assumed exception to
+   decision 17: only search words leave the machine, never anything from a rush; a medium is downloaded once and
+   cached (search answers 24 h, which Pixabay requires, keyed without the API key); each query is journaled in
+   `events.jsonl`; offline stays the default; keys come from `PIXABAY_KEY` and `FREESOUND_KEY`, never from a file in
+   the repository. Pixabay (videos only through its API; its Content License) supplies human B-roll for the motion
+   graphics, in windows, not full frame. Freesound supplies sound effects and ambiences: only CC0 and CC-BY are
+   accepted (NC closes commercial use, SA forces share-alike), previews are downloaded since the original file needs
+   OAuth2. Pixabay's API has no music or sound endpoint: those files are downloaded by hand and dropped in a folder.
+   The agent calls `studio assets <project> search|pick` and its pick lands in an editable `assets.json` (decision 2),
+   never an automatic download; source, licence, author and attribution go there and in `receipt.json` (`lib/media.ts`).
+   Earshot (pykeio/earshot, MIT OR Apache-2.0, neural VAD, no npm package) is prototyped outside `src/` on real noisy
+   rushes first; if it wins it is an optional complement to `findSilences`, which stays the deterministic default
+   (decision 4).
 
 ## HyperFrames contract (the parts that bit us)
 

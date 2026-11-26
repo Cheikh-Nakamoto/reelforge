@@ -1,6 +1,8 @@
 import { CHAR_EM, esc, extrude, r3 } from "../lib/markup.js";
 import type { Style } from "../lib/style.js";
 import type { Beats } from "./beats.js";
+import { cursorEl, trackTweens } from "./cursor.js";
+import { productCss, productTweens, shotCentre, titleBox, titleHtml, type PlannedProduct } from "./product.js";
 import { browserGeometry, scrollPlan, scrollTweens, type DeviceKind } from "./browser.js";
 import { OUT_T, poseProps, seamAxis, seamMotion, seamPerspective } from "./transitions.js";
 
@@ -199,6 +201,8 @@ export interface DeviceSlot {
   from: number;
   /** "screen": a screen-recording part, covers the footage. "broll": under a reduced speaker (bubble). */
   role: "screen" | "broll";
+  /** The slot ends with the video: the stage stays up to the last frame (hiding it would flash the raw part for one frame). */
+  toEnd?: boolean;
   /** "phone" (default) or "browser": a desktop window in perspective (browser.ts). Compose decides it. */
   kind?: DeviceKind;
   /** The recording's width over its height: the browser's page keeps it. */
@@ -216,6 +220,10 @@ export function buildDevices(
   slots: DeviceSlot[], style: Style, W: number, H: number, t: T, rigged: ReadonlySet<number> = new Set(),
   /** Hover frames already planned (planHovers), laid on the browsers. */
   hovers: Beats["hovers"] = [],
+  /** Cursor tracks already planned (planCursor), drawn on the devices' screens. */
+  cursors: Beats["cursor"] = [],
+  /** Product shots already planned (planProducts): their phones get the launch-film treatment (product.ts). */
+  products: PlannedProduct[] = [],
 ): { html: string; css: string } {
   if (!slots.length) return { html: "", css: "" };
   const c = style.colors;
@@ -225,22 +233,27 @@ export function buildDevices(
   const pw = Math.round(ph * 0.46);
   const html = slots.map((s, i) => {
     const id = `dv${i}`;
-    const cx = s.role === "broll" && vertical ? W * 0.36 : s.role === "broll" ? W * 0.38 : W / 2;
+    const browser = s.kind === "browser";
+    const prod = browser ? undefined : products.find((p) => p.target === id);
+    const cx0 = s.role === "broll" && vertical ? W * 0.36 : s.role === "broll" ? W * 0.38 : W / 2;
+    const cx = prod ? shotCentre(W, H, cx0) : cx0;
     const cy = s.role === "broll" && vertical ? H * 0.56 : H / 2;
     const dur = s.end - s.start;
-    const browser = s.kind === "browser";
     const g = browserGeometry(W, H, s.aspect ?? 16 / 9, s.role);
     const dev = browser ? ".browser" : ".phone";
-    // 0.8 s: motion-doctrine's longest single entry (expo.out, so most of the travel lands in the first half).
-    // A wide window turns less than a phone: the same Z handoff, a gentler yaw.
-    t(browser
-      ? `tl.fromTo("#${id} .browser", { rotationY: 24, rotationX: 10, z: -520, y: ${Math.round(220 * unit)}, opacity: 0 }, { rotationY: -8, rotationX: 4, z: 0, y: 0, opacity: 1, duration: 0.8, ease: "expo.out" }, ${r3(s.start)});`
-      : `tl.fromTo("#${id} .phone", { rotationY: 38, rotationX: 14, z: -520, y: ${Math.round(220 * unit)}, opacity: 0 }, { rotationY: -10, rotationX: 5, z: 0, y: 0, opacity: 1, duration: 0.8, ease: "expo.out" }, ${r3(s.start)});`);
-    // One slow turn while it plays (camera with intent, not a loop), then a zoom-through push out. The exit is
-    // shorter than the 75 % rule: it is a Z seam (cut-the-curve), accelerating to the cut with its 18 px blur.
-    // A phone with a camera move gives this turn up: the rig is its one camera.
-    if (!rigged.has(i)) t(`tl.to("#${id} ${dev}", { rotationY: ${browser ? 6 : 9}, rotationX: ${browser ? -1 : -2}, y: ${Math.round(-28 * unit)}, duration: ${r3(Math.max(0.5, dur - 1.3))}, ease: "sine.inOut" }, ${r3(s.start + 0.8)});`);
-    t(`tl.to("#${id} ${dev}", { scale: 1.35, z: 260, opacity: 0, duration: 0.45, ease: "power3.in" }, ${r3(s.end - 0.45)});`);
+    if (prod) productTweens(id, s, prod, unit).forEach(t);
+    else {
+      // 0.8 s: motion-doctrine's longest single entry (expo.out, so most of the travel lands in the first half).
+      // A wide window turns less than a phone: the same Z handoff, a gentler yaw.
+      t(browser
+        ? `tl.fromTo("#${id} .browser", { rotationY: 24, rotationX: 10, z: -520, y: ${Math.round(220 * unit)}, opacity: 0 }, { rotationY: -8, rotationX: 4, z: 0, y: 0, opacity: 1, duration: 0.8, ease: "expo.out" }, ${r3(s.start)});`
+        : `tl.fromTo("#${id} .phone", { rotationY: 38, rotationX: 14, z: -520, y: ${Math.round(220 * unit)}, opacity: 0 }, { rotationY: -10, rotationX: 5, z: 0, y: 0, opacity: 1, duration: 0.8, ease: "expo.out" }, ${r3(s.start)});`);
+      // One slow turn while it plays (camera with intent, not a loop), then a zoom-through push out. The exit is
+      // shorter than the 75 % rule: it is a Z seam (cut-the-curve), accelerating to the cut with its 18 px blur.
+      // A phone with a camera move gives this turn up: the rig is its one camera.
+      if (!rigged.has(i)) t(`tl.to("#${id} ${dev}", { rotationY: ${browser ? 6 : 9}, rotationX: ${browser ? -1 : -2}, y: ${Math.round(-28 * unit)}, duration: ${r3(Math.max(0.5, dur - 1.3))}, ease: "sine.inOut" }, ${r3(s.start + 0.8)});`);
+      t(`tl.to("#${id} ${dev}", { scale: 1.35, z: 260, opacity: 0, duration: 0.45, ease: "power3.in" }, ${r3(s.end - 0.45)});`);
+    }
     // Full-surface blur (cut-the-curve: 18 px) rides the push on both ends. It sits on a wrapper: never on the
     // <video>, never in a tween with opacity (headless compositing bug), and the phone's 3D needs its own perspective
     // inside the filter, which flattens.
@@ -251,7 +264,7 @@ export function buildDevices(
     // The stage is not a timed clip: its video is (a video inside a timed wrapper gets the wrong frames). The stage
     // shows by opacity around the video's own window, like the cutout.
     t(`tl.set("#${id}", { opacity: 1 }, ${r3(s.start)});`);
-    t(`tl.set("#${id}", { opacity: 0 }, ${r3(s.end)});`);
+    if (!s.toEnd) t(`tl.set("#${id}", { opacity: 0 }, ${r3(s.end)});`);
     const mine = browser ? hovers.filter((h) => h.target === id) : [];
     if (browser) {
       // The page scrolls on the nudge curve towards each hover frame; the frame lands on the page's instant.
@@ -265,6 +278,14 @@ export function buildDevices(
       }
     }
     const pct = (v: number) => r3(v * 100);
+    // The oversized cursor on this screen (in-mock size: bigger than it looks needed). Phone: the whole screen;
+    // browser: the viewport (not the scrolling page, which moves under it).
+    const curs = cursors.filter((k) => k.target === id);
+    const curSize = Math.round(W * 0.06);
+    const bz = Math.round(pw * 0.03);
+    const screen = browser ? { w: g.w, h: g.vpH } : { w: pw - 2 * bz, h: ph - 2 * bz };
+    curs.forEach((k) => trackTweens(`${id}${k.id}`, k, s, t, screen));
+    const curHtml = curs.map((k) => cursorEl(curSize, 0, 0, `${id}${k.id}`)).join("");
     const body = browser
       ? `<div class="browser" style="left:${g.left}px;top:${g.top}px;width:${g.w}px;height:${g.chromeH + g.vpH}px">
           <div class="btabs" style="height:${Math.round(g.chromeH * 0.46)}px"><span class="bdot" style="background:#ff5f57"></span><span class="bdot" style="background:#febc2e"></span><span class="bdot" style="background:#28c840"></span><div class="btab">${esc(hostOf(s.url))}</div></div>
@@ -274,17 +295,23 @@ export function buildDevices(
               <video id="${id}v" src="${s.src}" data-start="${r3(s.start)}" data-duration="${r3(dur)}" data-media-start="${r3(s.from)}" data-track-index="11" muted playsinline></video>
               ${mine.map((h) => `<div class="bhover" id="${id}${h.id}" style="left:${pct(h.x)}%;top:${pct(h.y)}%;width:${pct(h.w)}%;height:${pct(h.h)}%;opacity:0">${h.label ? `<span class="bhlabel">${esc(h.label)}</span>` : ""}</div>`).join("")}
             </div>
+            ${curHtml}
           </div>
         </div>`
       : `<div class="phone" style="left:${Math.round(cx - pw / 2)}px;top:${Math.round(cy - ph / 2)}px">
         <video id="${id}v" src="${s.src}" data-start="${r3(s.start)}" data-duration="${r3(dur)}" data-media-start="${r3(s.from)}" data-track-index="11" muted playsinline></video>
         <div class="island"></div>
+        ${prod ? '<div class="pglass"></div>' : ""}
+        ${curHtml}
       </div>`;
-    return `    <div id="${id}" class="devstage" style="opacity:0;z-index:${s.role === "screen" ? 2 : 0}">
-      <div class="devglow"></div>
+    const tb = prod?.title ? titleBox({ W, H, unit, cx, cy, pw, ph }, vertical) : undefined;
+    const shadow = prod ? `<div class="pshadow" style="left:${Math.round(cx - pw * 0.75)}px;top:${Math.round(cy + ph / 2 - 28 * unit)}px"></div>` : "";
+    const titleEl = prod?.title && tb ? `<div class="ptl" style="left:${tb.left}px;top:${tb.top}px;width:${tb.width}px;font-size:${tb.size}px;text-align:${tb.align}">${titleHtml(prod.title)}</div>` : "";
+    return `    <div id="${id}" class="devstage${prod ? ` devprod dev${prod.background}` : ""}" style="opacity:0;z-index:${s.role === "screen" ? 4 : 0}">
+      <div class="devglow"></div>${shadow}
       <div class="devblur">
       ${rigged.has(i) ? `<div class="devrig rigcam" style="transform-origin:${Math.round(cx)}px ${Math.round(cy)}px">` : ""}${body}${rigged.has(i) ? "</div>" : ""}
-      </div>
+      </div>${titleEl}
     </div>`;
   }).join("\n");
   const css = `
@@ -314,6 +341,6 @@ export function buildDevices(
       .bhlabel { position: absolute; left: -2px; bottom: 100%; margin-bottom: ${Math.round(6 * unit)}px; padding: ${Math.round(4 * unit)}px ${Math.round(12 * unit)}px; border-radius: ${Math.round(6 * unit)}px;
         background: ${c.accent}; color: #000; font: 700 ${Math.round(18 * unit)}px Inter, sans-serif; white-space: nowrap; }
       .island { position: absolute; top: ${Math.round(pw * 0.03)}px; left: 50%; width: ${Math.round(pw * 0.3)}px; height: ${Math.round(pw * 0.085)}px;
-        margin-left: -${Math.round(pw * 0.15)}px; border-radius: 999px; background: #000; }`;
+        margin-left: -${Math.round(pw * 0.15)}px; border-radius: 999px; background: #000; }${products.length ? productCss(unit, pw, ph) : ""}`;
   return { html, css };
 }

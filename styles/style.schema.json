@@ -237,6 +237,24 @@
           "type": "number",
           "minimum": 0.1,
           "maximum": 0.7
+        },
+        "orbit": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "amplitude": {
+              "default": 1.5,
+              "type": "number",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "depth": {
+              "default": 80,
+              "type": "number",
+              "minimum": 0,
+              "maximum": 400
+            }
+          }
         }
       }
     },
@@ -363,7 +381,8 @@
           "enum": [
             "portal",
             "cube",
-            "flip"
+            "flip",
+            "stack"
           ]
         }
       }
@@ -413,6 +432,15 @@
         "device": {
           "default": false,
           "type": "boolean"
+        },
+        "product": {
+          "default": "none",
+          "type": "string",
+          "enum": [
+            "none",
+            "dark",
+            "light"
+          ]
         },
         "stage": {
           "default": "#0d1117",
@@ -589,6 +617,10 @@
         "sfxDb": {
           "default": -14,
           "type": "number"
+        },
+        "keys": {
+          "default": true,
+          "type": "boolean"
         }
       }
     }

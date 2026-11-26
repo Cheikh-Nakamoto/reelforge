@@ -15,7 +15,8 @@ const scenes: Beats["scenes"] = [
 ];
 const vertical = { width: 1080, height: 1920 };
 const html = (beats: Beats, devices?: Parameters<typeof buildHtml>[0]["devices"]) =>
-  buildHtml({ beats, style: loadStyle("reel-dynamique"), format: FORMATS["9x16"], src: vertical, matte: null, hasCutout: false, devices });
+  // The rig is tested on the ordinary phone: a product shot has its own camera and takes no rig move (product.test.ts).
+  buildHtml({ beats, style: { ...loadStyle("reel-dynamique"), frame: { ...loadStyle("reel-dynamique").frame, product: "none" } }, format: FORMATS["9x16"], src: vertical, matte: null, hasCutout: false, devices });
 
 test("each move is one tween on the rig, in one direction, with a doctrine-conformant ease and duration", () => {
   for (const move of MOVES) {

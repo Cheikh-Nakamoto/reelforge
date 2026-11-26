@@ -79,6 +79,9 @@ export function schedule(s: Pick<Space, "start" | "end" | "cards">): Schedule | 
   };
 }
 
+/** Delay between two cards' entries (the 0.5 s cap on staggers). */
+const entryGap = (n: number) => (n > 1 ? Math.min(0.12, Math.floor((0.5 / (n - 1)) * 1000) / 1000) : 0);
+
 const num = (v: number) => Math.round(v * 100) / 100;
 
 /**
@@ -101,7 +104,7 @@ export function spaceTimeline(s: Space, idx: number, W: number, H: number, unit:
   s.cards.forEach((_, k) => out.push(`tl.set("${id} .cd${k} .cd-blur", { filter: "blur(${blurPx(k, unit)}px)" }, ${r3(s.start)});`));
 
   // Entry: the cards open in a short cascade (the 0.5 s cap on staggers), back to front would hide the near ones.
-  const gap = n > 1 ? Math.min(0.12, Math.floor((0.5 / (n - 1)) * 1000) / 1000) : 0;
+  const gap = entryGap(n);
   s.cards.forEach((_, k) =>
     out.push(`tl.fromTo("${id} .cd${k} .cd-in", { opacity: 0, y: ${Math.round(40 * unit)}, scale: 0.85 }, { opacity: 1, y: 0, scale: 1, duration: 0.45, ease: "power3.out" }, ${r3(s.start + k * gap)});`));
 
@@ -149,9 +152,22 @@ const KINDS: Record<Mograph["kind"], { tag: string; glyph: string }> = {
 
 const fmtValue = (v: number) => String(Number.isInteger(v) ? v : Math.round(v * 10) / 10).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 
+/** What a cropped card needs to mount its recording (the video is a timed clip of its own). */
+export interface CropShot { id: string; src: string; aspect: number; start: number; duration: number; track: number }
+/** The screen recordings the composition mounts, by part name. */
+export type ScreenSources = ReadonlyMap<string, { src: string; aspect: number }>;
+
 /** The face of a card, from the graphic it comes from (same kinds, same fields as `beats.mographs`). */
-export function cardFace(c: SpaceCard, n: number): string {
+export function cardFace(c: SpaceCard, n: number, shot?: CropShot): string {
   const k = KINDS[c.kind];
+  if (c.crop && shot) {
+    const { x, y, w, h } = c.crop;
+    // The video box has the page's own shape, scaled so that the rectangle fills the clip and is offset to it.
+    const pct = (v: number) => r3(v * 100);
+    return `<div class="ucard uc-${c.kind} uc-crop" data-layout-allow-occlusion data-layout-allow-overlap><div class="uc-top"><span class="uc-chip">${esc(k.glyph)}</span><span class="uc-tag">${k.tag}</span></div>` +
+      `<div class="uc-clip" data-layout-allow-occlusion style="aspect-ratio:${r3((w * shot.aspect) / h)}">` +
+      `<video id="${shot.id}" src="${shot.src}" data-start="${r3(shot.start)}" data-duration="${r3(shot.duration)}" data-media-start="${r3(c.crop.from)}" data-track-index="${shot.track}" muted playsinline style="left:${pct(-x / w)}%;top:${pct(-y / h)}%;width:${pct(1 / w)}%;height:${pct(1 / h)}%"></video></div></div>`;
+  }
   const [a, b] = c.items ?? [];
   let main = esc(c.text.toUpperCase());
   let sub = "";
@@ -165,19 +181,36 @@ export function cardFace(c: SpaceCard, n: number): string {
     `<div class="uc-main" data-layout-allow-occlusion>${main}</div>${sub ? `<div class="uc-sub" data-layout-allow-occlusion>${esc(sub)}</div>` : ""}</div>`;
 }
 
+function cropShot(c: SpaceCard, s: Space, idx: number, k: number, screens: ScreenSources): CropShot | undefined {
+  const scr = c.crop && screens.get(c.crop.part);
+  // Each video starts with its card's entry: two videos with the same source, start and duration read as a duplicate.
+  const start = r3(s.start + k * entryGap(s.cards.length));
+  return scr ? { id: `sp${idx}c${k}v`, src: scr.src, aspect: scr.aspect, start, duration: r3(s.end - start), track: 12 + k } : undefined;
+}
+
 /** The markup of the kept spaces, and their timeline through `t`. Ids are positional (`sp0`, `sp1`…). */
-export function buildSpaces(spaces: Space[], W: number, H: number, unit: number, t: (s: string) => void): string {
+export function buildSpaces(spaces: Space[], W: number, H: number, unit: number, t: (s: string) => void, screens: ScreenSources = new Map()): string {
   const vertical = H > W;
   const cy = Math.round(H * (vertical ? 0.4 : 0.48));
   const cardW = Math.round(W * (vertical ? 0.8 : 0.42));
   return spaces.map((s, idx) => {
     for (const l of spaceTimeline(s, idx, W, H, unit)) t(l);
+    let withVideo = false;
     const cards = s.cards.map((c, k) => {
+      const shot = cropShot(c, s, idx, k, screens);
+      if (shot) withVideo = true;
       const p = cardPose(k, W, H, unit);
       return `<div class="cd cd${k}" data-layout-allow-overlap data-layout-allow-occlusion style="left:${Math.round(W / 2)}px;top:${cy}px;width:${cardW}px;transform:translate3d(${p.x}px, ${p.y}px, ${p.z}px) translate(-50%, -50%)">` +
-        `<div class="cd-in"><div class="cd-blur">${cardFace(c, k)}</div></div></div>`;
+        `<div class="cd-in"><div class="cd-blur">${cardFace(c, k, shot)}</div></div></div>`;
     }).join("");
-    return `    <div id="sp${idx}" class="clip sp" data-start="${r3(s.start)}" data-duration="${r3(s.end - s.start)}" data-track-index="3" style="z-index:5">
+    // A video cannot sit inside a timed element (the frame extractor and the wrapper disagree on its start): a space
+    // with video is not a clip, it shows by opacity around its window, like the devices' stage.
+    if (withVideo) {
+      t(`tl.set("#sp${idx}", { opacity: 1 }, ${r3(s.start)});`);
+      t(`tl.set("#sp${idx}", { opacity: 0 }, ${r3(s.end)});`);
+    }
+    const timing = withVideo ? `style="z-index:5;opacity:0"` : `data-start="${r3(s.start)}" data-duration="${r3(s.end - s.start)}" data-track-index="3" style="z-index:5"`;
+    return `    <div id="sp${idx}" class="${withVideo ? "" : "clip "}sp" ${timing}>
       <div class="sp-out"><div class="sp-view" style="perspective-origin:50% ${cy}px"><div class="spcam" style="transform-origin:50% ${cy}px">${cards}</div></div></div>
     </div>`;
   }).join("\n");
@@ -186,7 +219,8 @@ export function buildSpaces(spaces: Space[], W: number, H: number, unit: number,
 export function spaceCss(style: Style, unit: number): string {
   const c = style.colors;
   const px = (v: number) => `${Math.round(v * unit)}px`;
-  return `      .sp-out, .sp-view { position: absolute; inset: 0; }
+  return `      .sp { position: absolute; inset: 0; }
+      .sp-out, .sp-view { position: absolute; inset: 0; }
       .sp-view { perspective: ${px(1800)}; }
       .spcam { position: absolute; inset: 0; transform-style: preserve-3d; }
       .cd { position: absolute; transform-style: preserve-3d; }
@@ -200,6 +234,8 @@ export function spaceCss(style: Style, unit: number): string {
       .uc-num { font-size: ${px(170)}; color: ${c.accent}; font-variant-numeric: tabular-nums; line-height: 1; }
       .uc-vs { color: ${c.accent}; font-size: 0.7em; }
       .uc-url { font-family: "JetBrains Mono"; font-weight: 700; font-size: ${px(58)}; text-transform: none; }
+      .uc-clip { position: relative; overflow: hidden; border-radius: ${px(16)}; background: #000; }
+      .uc-clip video { position: absolute; }
       .uc-sub { margin-top: ${px(16)}; font-weight: 700; font-size: ${px(42)}; line-height: 1.2; opacity: 0.9; }`;
 }
 
@@ -209,6 +245,8 @@ interface PlanContext {
   behind: Beats["behind"];
   /** Device windows (phones and browsers), which own the screen while they play. */
   windows: { target: string; start: number; end: number }[];
+  /** Names of the screen parts the composition mounts: a cropped card needs its part. */
+  screens?: string[];
 }
 const hit = (a: { start: number; end: number }, b: { start: number; end: number }, margin = 0) => a.start < b.end + margin && a.end > b.start - margin;
 
@@ -220,7 +258,13 @@ const hit = (a: { start: number; end: number }, b: { start: number; end: number 
 export function planSpaces(spaces: Space[], ctx: PlanContext, max: number): { kept: Space[]; notes: string[] } {
   const kept: Space[] = [];
   const notes: string[] = [];
-  for (const s of [...spaces].sort((a, b) => a.start - b.start)) {
+  for (const s0 of [...spaces].sort((a, b) => a.start - b.start)) {
+    const cards = s0.cards.filter((c) => {
+      const why = cropProblem(c, ctx.screens ?? []);
+      if (why) notes.push(`Carte ${c.id} de la séquence ${s0.id} retirée : ${why}.`);
+      return !why;
+    });
+    const s = cards.length === s0.cards.length ? s0 : { ...s0, cards };
     const drop = (why: string) => notes.push(`Séquence de cartes ${s.id} (${s.start.toFixed(2)}–${s.end.toFixed(2)} s) retirée : ${why}.`);
     if (s.cards.length < MIN_CARDS || s.cards.length > MAX_CARDS) { drop(`elle a ${s.cards.length} carte(s), il en faut de ${MIN_CARDS} à ${MAX_CARDS}`); continue; }
     if (!schedule(s)) { drop(`la fenêtre est trop courte pour ${s.cards.length} cartes (la caméra met ${ARRIVE} s à arriver, ${TRAVEL} s par trajet et ${MIN_DWELL} s par carte au moins)`); continue; }
@@ -238,6 +282,18 @@ export function planSpaces(spaces: Space[], ctx: PlanContext, max: number): { ke
     kept.push(s);
   }
   return { kept, notes };
+}
+
+/** Why a cropped card cannot be shown, or null: its part is not mounted, or its rectangle leaves the page (0–1). */
+function cropProblem(c: SpaceCard, screens: string[]): string | null {
+  const r = c.crop;
+  if (!r) return null;
+  if (!screens.includes(r.part)) return `la partie écran « ${r.part} » n'existe pas dans le montage`;
+  const eps = 1e-9;
+  if (!(r.w > 0 && r.h > 0) || r.x < -eps || r.y < -eps || r.x + r.w > 1 + eps || r.y + r.h > 1 + eps) {
+    return `son rectangle (${r.x}, ${r.y}, ${r.w}×${r.h}) sort de la page (0 à 1)`;
+  }
+  return null;
 }
 
 const ELIGIBLE = new Set<Mograph["kind"]>(["counter", "list", "definition", "compare", "callout", "question", "badge", "url"]);

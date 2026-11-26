@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { continuePipeline, createProject, listProjects, openProject, runQa, status, writeDefaultTickets } from "./pipeline.js";
 import { proposeTickets, showTickets, ticketClose, ticketNext } from "./tickets.js";
 import { doctor, formatChecks } from "./doctor.js";
 import { journaled, logEvent } from "./events.js";
 import { startDashboard } from "./dashboard.js";
-import { Project } from "./lib/project.js";
+import { Project, readJson, writeJson } from "./lib/project.js";
 import { buildAssembly, loadAssemblySpec } from "./assembly.js";
 import { listRecipes, recipeFromReference, resolve as resolveRecipe, saveRecipe } from "./recipes.js";
 import { analyzeReference, overridesFrom } from "./reference.js";
@@ -17,6 +18,7 @@ import { matteSurvey } from "./steps/matte.js";
 import { audio } from "./steps/audio.js";
 import { render } from "./steps/render.js";
 import type { Format } from "./steps/html.js";
+import { type Asset, addAsset, downloadAsset, searchFreesound, searchPixabayVideos } from "./lib/media.js";
 
 const HELP = `studio — rushs face caméra → vidéos montées (100 % local)
 
@@ -40,6 +42,9 @@ const HELP = `studio — rushs face caméra → vidéos montées (100 % local)
   studio status <projet>
   studio tickets <projet> [--propose] [--next] [--close <id> --result "…" [--status ouvert --reprise "…"]]
       Le montage découpé en tickets, une session chacun (work/<projet>/tickets/) : tableau, suivant, fermeture.
+  studio assets <projet> search <video|sound> <mots…> | pick <id> [--note "…"]
+      Cherche des vidéos (Pixabay, B-roll humain) ou des sons (Freesound, CC0/BY) ; seuls les mots partent.
+      pick télécharge le média une fois et l'écrit dans work/<projet>/assets.json (PIXABAY_KEY, FREESOUND_KEY).
   studio serve [--port 4600]
       Tableau de bord local (127.0.0.1) : étapes, plan de coupe, motion design, journal de Claude, QA.
   studio styles | projects | doctor
@@ -77,6 +82,7 @@ async function main() {
       close: { type: "string" },
       result: { type: "string" },
       status: { type: "string" },
+      note: { type: "string" },
       reprise: { type: "string" },
       repropose: { type: "boolean" },
       help: { type: "boolean", short: "h" },
@@ -88,7 +94,7 @@ async function main() {
   // Every CLI run goes to the project's journal too (dashboard), with the command that started it.
   const projName = cmd === "run" && args[0] ? o.name ?? Project.nameFromSource(args[0])
     : cmd === "assemble" && args[0] && existsSync(args[0]) ? loadAssemblySpec(args[0]).name
-    : ["cut", "step", "status", "fix", "recipe-save", "tickets"].includes(cmd ?? "") ? args[0] : undefined;
+    : ["cut", "step", "status", "fix", "recipe-save", "tickets", "assets"].includes(cmd ?? "") ? args[0] : undefined;
   const log = projName ? journaled(projName, "cli", baseLog) : baseLog;
   if (projName && cmd !== "status") logEvent(projName, { kind: "tool", source: "cli", tool: `studio ${cmd}`, args: process.argv.slice(3), message: `studio ${process.argv.slice(2).join(" ")}` });
   const quality = o.quality as "draft" | "standard" | "high" | undefined;
@@ -190,6 +196,34 @@ async function main() {
         if (step === "qa") console.log(JSON.stringify(await runQa(project, style, r.outputs), null, 2));
         else console.log(JSON.stringify(r.outputs, null, 2));
       } else throw new Error(`Étape inconnue : ${step}`);
+      return;
+    }
+    case "assets": {
+      const proj = new Project(need(args[0], "projet"));
+      const [action, ...rest] = args.slice(1);
+      const lastSearch = join(proj.dir, "assets-search.json");
+      if (action === "search") {
+        const [kind, ...words] = rest;
+        const search = kind === "video" ? searchPixabayVideos : kind === "sound" ? searchFreesound : null;
+        if (!search || !words.length) throw new Error("usage: studio assets <projet> search <video|sound> <mots…>");
+        const q = words.join(" ");
+        logEvent(proj.name, { kind: "log", source: "cli", message: `recherche ${kind} (${kind === "video" ? "Pixabay" : "Freesound"}) : « ${q} »` });
+        const found = await search(q, { key: kind === "video" ? process.env.PIXABAY_KEY : process.env.FREESOUND_KEY });
+        mkdirSync(proj.dir, { recursive: true });
+        writeJson(lastSearch, found);
+        for (const a of found) console.log([a.id, `${a.duration ?? "?"}s`, a.width ? `${a.width}x${a.height}` : "", a.title.slice(0, 50), a.creator, a.licence].join("\t"));
+        if (!found.length) console.log("aucun résultat (licences refusées écartées)");
+      } else if (action === "pick") {
+        const id = need(rest[0], "id");
+        if (!existsSync(lastSearch)) throw new Error("rien à choisir : lance d'abord `studio assets <projet> search …`");
+        const asset = readJson<Asset[]>(lastSearch).find((a) => a.id === id);
+        if (!asset) throw new Error(`id ${id} absent de la dernière recherche`);
+        const mediaDir = join(proj.dir, "assets");
+        const path = await downloadAsset(asset, mediaDir);
+        addAsset(join(proj.dir, "assets.json"), { ...asset, file: path, ...(o.note ? { note: o.note } : {}) });
+        logEvent(proj.name, { kind: "log", source: "cli", message: `média choisi : ${asset.provider} ${asset.id} (${asset.licence})` });
+        console.log(`${path}\n${asset.attribution ?? ""}`);
+      } else throw new Error("usage: studio assets <projet> search <video|sound> <mots…> | pick <id> [--note …]");
       return;
     }
     case "tickets": {

@@ -10,9 +10,12 @@ import type { Beats } from "./beats.js";
  * and the cut falls in mid-motion. The leaving face accelerates into the cut (power2.in over OUT_T), the arriving
  * face starts from the mirror pose and decelerates out of it (power3.out over IN_T = 1.5 OUT_T: the two curves meet
  * at the same speed, 2 d / OUT_T against 3 d / IN_T). Only one side is on screen at any frame.
+ *
+ * "stack" (ticket 0055) is a pile of cards: the rush recedes in Z and rises like the card sliding under the scene,
+ * the scene arrives from the front and rises into place. Y and Z keep one sign on both sides of the cut.
  */
-export type TransitionKind = "portal" | "cube" | "flip";
-export const KINDS: readonly TransitionKind[] = ["portal", "cube", "flip"];
+export type TransitionKind = "portal" | "cube" | "flip" | "stack";
+export const KINDS: readonly TransitionKind[] = ["portal", "cube", "flip", "stack"];
 
 export const OUT_T = 0.3;
 export const IN_T = 0.45;
@@ -20,7 +23,7 @@ export const IN_T = 0.45;
 const MAX_SCENES = 2;
 const HALF_TURN = 45;
 
-export type Pose = Partial<Record<"rotationX" | "rotationY" | "x" | "y", number>>;
+export type Pose = Partial<Record<"rotationX" | "rotationY" | "x" | "y" | "z", number>>;
 export interface SeamMotion { from: Pose; to: Pose; duration: number; ease: string }
 
 /** The axis the ledger reads: the film's current is left (cube), a flip lifts the picture up. */
@@ -32,7 +35,9 @@ export function seamAxis(kind: Exclude<TransitionKind, "portal">): { axis: "x" |
 function cutPose(kind: Exclude<TransitionKind, "portal">, W: number, H: number): Pose {
   return kind === "cube"
     ? { rotationY: -HALF_TURN, x: -Math.round(W * 0.16) }
-    : { rotationX: HALF_TURN, y: -Math.round(H * 0.1) };
+    : kind === "stack"
+      ? { rotationX: 12, y: -Math.round(H * 0.12), z: -Math.round(H * 0.3) }
+      : { rotationX: HALF_TURN, y: -Math.round(H * 0.1) };
 }
 const negate = (p: Pose): Pose => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, -v!]));
 const zero = (p: Pose): Pose => Object.fromEntries(Object.keys(p).map((k) => [k, 0]));
@@ -54,6 +59,12 @@ export const seamPerspective = (kind: Exclude<TransitionKind, "portal">, W: numb
 export const poseProps = (p: Pose) => Object.entries(p).map(([k, v]) => `${k}: ${v}`).join(", ");
 
 export interface TransitionContext { fx: Beats["fx"]; behind: Beats["behind"]; duration: number }
+
+/**
+ * How long a scene shows through itself while it leaves (portal: its opacity falls to 0.15 over 0.2 s; a turn: the
+ * whole clip rotates for OUT_T). A caption that starts inside this window would be read through the scene.
+ */
+export const exitWindow = (kind: TransitionKind | undefined) => (kind && kind !== "portal" ? OUT_T : 0.2);
 
 const CAMERA_FX = new Set<string>(["shake", "zoomPunch", "whip", "ladder"]);
 const hits = (a: { start: number; end: number }, b: { start: number; end: number }) => a.start < b.end && b.start < a.end;

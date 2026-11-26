@@ -18,6 +18,10 @@ sheets.
 (`beats.camera`: orbit, crane, dolly, truck) drives. It never wraps the rush, whose camera levels stay as they are.
 _Avoid_: camera (that is the rush's `.cam` stack).
 
+**Plate** and **orbit**: the plate is the set without the subject (`remove-background -b`, hole filled by FFmpeg,
+`plate.ts`); the orbit is the slight turn (`orbit.ts`, ≤ ±2°) of plate, behind-word and cutout together during a
+behind-word, the plate 80 px behind the cutout.
+
 **Card space**: UI cards at different depths (`cards.ts`, `beats.spaces`), with a depth-of-field blur growing with the
 distance to the focus plane, and one camera path (`.spcam`) that arrives on each card in turn. Its cards are graphics
 (same kinds as `beats.mographs`), not cut-outs of a recording. A space spends one of the 3 3D effects.
@@ -29,8 +33,13 @@ rectangles in page positions (0–1) that the editor lays on an element; the pag
 one of the 3 3D effects.
 _Avoid_: window (ambiguous with the matte windows).
 
+**Product shot**: a screen recording on a phone lit like a launch film (`product.ts`, `beats.products`): plain ground, orbit
+that ends square to the screen, one glass sweep, contact shadow, floor reflection, title letter by letter, macro push. It
+has its own camera (the rig skips it) and spends one of the 3 3D effects.
+_Avoid_: product (a physical object: not supported, the product is always the app on a phone).
+
 **Turn** (3D transition): the hand-over between the rush and a typography scene as two faces of one solid
-(`scenes[].transition`: cube, flip; `portal` is the Z crossing). The rush turns on `.shake`, hidden while the scene is on.
+(`scenes[].transition`: cube, flip, stack; `portal` is the Z crossing). The rush turns on `.shake`, hidden while the scene is on.
 
 **Correction round**: one pass of fixes after a QA review, ended by a new render and a new QA.
 

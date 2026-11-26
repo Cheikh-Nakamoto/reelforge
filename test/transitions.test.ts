@@ -7,9 +7,9 @@ import { proposeCamera } from "../src/steps/rig.js";
 import { IN_T, OUT_T, planTransitions, proposeTransitions, seamAxis, seamMotion } from "../src/steps/transitions.js";
 import { sceneSeams } from "../src/steps/stage.js";
 
-const MOVES = ["cube", "flip"] as const;
+const MOVES = ["cube", "flip", "stack"] as const;
 const w = (s: number) => [{ id: "w0", text: "Bonjour", start: s + 0.1, end: s + 0.6 }];
-const scene = (start: number, end: number, transition?: "portal" | "cube" | "flip"): Beats["scenes"][number] =>
+const scene = (start: number, end: number, transition?: "portal" | "cube" | "flip" | "stack"): Beats["scenes"][number] =>
   ({ id: "x", start, end, words: w(start), ...(transition ? { transition } : {}) });
 const base: Beats = {
   duration: 20, captions: [], behind: [], mographs: [], sfx: [], cuts: [], fx: [], frames: [], scenes: [], parts: [], notes: [], camera: [], spaces: [],
@@ -54,6 +54,9 @@ test("the ledger reads the horizontal current for a cube, the vertical one for a
   assert.equal(outof.entry.selector, "#frame-cam .drift");
   const flip = sceneSeams([scene(5, 8, "flip")], 20);
   assert.deepEqual(flip.map((s) => [s.exit.axis, s.entry.axis]), [["y", "y"], ["y", "y"]]);
+  assert.deepEqual(seamAxis("stack"), { axis: "y", dir: -1 });
+  const stack = sceneSeams([scene(5, 8, "stack")], 20);
+  assert.deepEqual(stack.map((r) => [r.technique, r.exit.axis, r.exit.dir, r.entry.axis, r.entry.dir]), [["stack", "y", -1, "y", -1], ["stack", "y", -1, "y", -1]]);
   const portal = sceneSeams([scene(5, 8)], 20);
   assert.equal(portal[0].technique, "inverse zoom-through");
   assert.equal(portal[0].exit.axis, "z");
@@ -125,4 +128,44 @@ test("the perspective follows the side that turns, so a wide frame does not shif
   assert.equal(seamPerspective("cube", 1080, 1920), 1804);
   assert.ok(Math.abs(seamPerspective("cube", 1920, 1080) / 1920 - seamPerspective("cube", 1080, 1920) / 1080) < 0.01);
   assert.equal(seamPerspective("flip", 1920, 1080), 1804);
+});
+
+test("a card stack recedes in Z while it rises, and arrives from the front: one direction on every channel", () => {
+  const out = seamMotion("stack", "out", 1080, 1920);
+  const inn = seamMotion("stack", "in", 1080, 1920);
+  assert.ok(Object.keys(out.to).includes("z") && Object.keys(out.to).includes("y"));
+  assert.ok(delta(out, "z") < 0 && delta(inn, "z") < 0, "Z sign: back on the way out, still back on the way in");
+  assert.ok(delta(out, "y") < 0 && delta(inn, "y") < 0, "rises on both sides");
+});
+
+test("a card stack spends the 3D budget, keeps its room and joins touching scenes like cube and flip", () => {
+  const ctx = { fx: [] as Beats["fx"], behind: [] as Beats["behind"], duration: 40 };
+  assert.deepEqual(planTransitions([scene(5, 8, "stack"), scene(14, 17, "stack"), scene(24, 27, "stack")], ctx, 2).kinds, ["stack", "stack", "portal"]);
+  assert.deepEqual(planTransitions([scene(5, 8, "stack")], ctx, 0).kinds, ["portal"]);
+  assert.deepEqual(planTransitions([scene(0.2, 3, "stack")], ctx, 2).kinds, ["portal"]);
+  assert.deepEqual(planTransitions([scene(5, 8, "stack"), scene(8, 10, "cube")], ctx, 2).kinds, ["stack", "stack"]);
+  const shake: Beats["fx"] = [{ id: "f", kind: "shake", at: 4.8, duration: 0.3 }];
+  assert.deepEqual(planTransitions([scene(5, 8, "stack")], { ...ctx, fx: shake }, 2).kinds, ["portal"]);
+  assert.deepEqual(proposeTransitions([scene(5, 8), scene(15, 18)], { ...ctx, duration: 60 }, { ...style, scenes: { ...style.scenes, transition: "stack" }, camera: { max: 3 } }), ["stack", "stack"]);
+});
+
+test("the stack composes on .shake with Z and Y, the scene arrives on the cut, and #root stays opaque", () => {
+  const out = html({ ...base, scenes: [scene(5, 8, "stack")] });
+  const lines = out.split("\n").filter((l) => /tl\./.test(l));
+  assert.ok(lines.some((l) => /tl\.to\("\.shake", \{[^}]*z: -/.test(l) && /duration: 0\.3,/.test(l) && /, 4\.7\);$/.test(l)));
+  assert.ok(lines.some((l) => /tl\.set\("#sc0", \{[^}]*z: \d/.test(l) && /, 5\);$/.test(l)));
+  assert.ok(lines.some((l) => /tl\.to\("#sc0", \{[^}]*z: 0/.test(l) && /, 5\);$/.test(l)));
+  assert.doesNotMatch(out, /tl\.\w+\("(\.cam|\.push|\.drift|#cam|#cutcam)"[^;]*\bz:/);
+  assert.match(out, /#root\s*\{[^}]*background/);
+});
+
+test("no caption shows through a scene while it turns away: a group touching the scene or its exit is not composed", () => {
+  const group = (id: string, start: number, end: number) => ({ id, start, end, words: [{ id: id + "w", text: "trente", start, end }] });
+  for (const kind of [undefined, "cube", "stack"] as const) {
+    const out = html({ ...base, scenes: [scene(5, 8, kind)], captions: [group("cA", 8.0, 8.5), group("cB", 7.9, 8.4), group("cC", 7.75, 8.3), group("cD", 8.0 + 0.01, 8.5), group("cE", 9, 9.5), group("cF", 4, 4.5)] });
+    // cB starts 0.1 s before the end, cC sits in the whole exit: both would be seen through the falling scene
+    assert.doesNotMatch(out, /id="cB"|id="cC"/, `${kind ?? "portal"}: groups overlapping the exit are hidden`);
+    assert.match(out, /id="cE"/, "a group after the scene still shows");
+    assert.match(out, /id="cF"/, "a group before the scene still shows");
+  }
 });

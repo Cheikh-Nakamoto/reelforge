@@ -130,6 +130,10 @@ node dist/cli.js reference rushs/reel-que-j-aime.mp4 --save-recipe comme-ce-reel
 ## Requirements
 
 - Linux or macOS, Node.js ≥ 22, FFmpeg (`sudo apt install ffmpeg`).
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) to fetch a reference video from a URL before
+  `studio reference` (`uv tool install yt-dlp` or `pipx install yt-dlp`). studio itself only reads local files and
+  never calls it; you run it by hand (see Quick start). The reference is only measured on your machine, never
+  copied into an export; respecting the source platform's terms is up to you.
 - About 3 GB of disk for models and the render browser, downloaded once into `~/.cache/hyperframes/`:
   Parakeet TDT 0.6B v3 (640 MB), U²-Net human segmentation (168 MB), chrome-headless-shell. whisper.cpp
   large-v3-turbo (1.6 GB, built from source) only if you choose the whisper engine.
@@ -148,6 +152,11 @@ npm install            # builds dist/ too
 npx hyperframes models install parakeet
 scripts/fetch-sfx.sh     # optional: 45 CC0 sound effects (Kenney, OpenGameArt) into assets/sfx/
 node dist/cli.js doctor
+
+# optional: a reference reel to edit like (only its first 120 s are measured, so only those are downloaded)
+yt-dlp --no-playlist -f "bv*[height<=1080]+ba/b[height<=1080]" --merge-output-format mp4 \
+  --download-sections "*0-120" -o rushs/reference.mp4 "<url>"
+node dist/cli.js reference rushs/reference.mp4
 
 node dist/cli.js run rushs/my-video.mp4 --style tech-explainer   # stops at the cut plan
 node dist/cli.js cut my-video --remove w12,w13                    # optional edits

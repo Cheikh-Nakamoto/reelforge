@@ -21,7 +21,7 @@ l'exemple de bout en bout tiré de `xewxew-lancement`. Règles du lot : section 
 ## Équipe
 
 Agents dans `.claude/agents/<nom>.md`. Skills reliées au ticket 0030 depuis `/home/zone01/skil/Moun-Skills/`
-(`voicestudio` depuis `~/VoiceStudio/skills/voicestudio`) ; *retirée* = écartée à l'audit de 0030 (instructions
+; *retirée* = écartée à l'audit de 0030 (instructions
 injectées), sort décidé au ticket 0047.
 
 | Agent | Rôle | Skills | Modèle | Web | Créé par |
@@ -37,7 +37,7 @@ injectées), sort décidé au ticket 0047.
 | copywriter | textes, accroches, légendes | hook-writer, caption-writer, brand-voice, content-humanizer (sales-copywriting *retirée*) | sonnet | non | 0037 |
 | video-scriptwriter | script et storyboard | scripting-and-storyboarding, short-form-video-script, storytelling-and-narrative, improve-retention | sonnet | non | 0037 |
 | art-director | visuels, miniature, typographie | visual-style, top-design, thumbnail-design, quote-cards-and-text-graphics, web-typography | sonnet | non | 0037 |
-| voice-director | voix off : écriture pour l'oreille, direction, consentement | ai-voiceover (sans ElevenLabs), voicestudio | sonnet | non | 0037 |
+| ~~voice-director~~ | *retiré le 2026-11-01 : plus de voix off, les voix sont dans les vidéos (rushs)* | — | — | — | 0037 |
 | technical-producer | production RealForge et QA des rendus | studio, hyperframes, motion-doctrine, cut-the-curve, seam-craft, captions-overlay | opus | non | 0037 |
 
 Plusieurs skills citent des générateurs (HeyGen, Veo, nano-banana, Ideogram, Canva, ElevenLabs) ou WoopSocial : les

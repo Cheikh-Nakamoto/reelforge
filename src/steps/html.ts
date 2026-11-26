@@ -5,12 +5,15 @@ import { placeBehind, type Mask, type Placement } from "./placement.js";
 import { CHAR_EM, esc, extrude, r1, r3 } from "../lib/markup.js";
 import { buildCaptions, captionZone } from "./captions.js";
 import { planRig, rigBaseline, rigTween } from "./rig.js";
-import { IN_T, OUT_T, planTransitions, poseProps, seamMotion, seamPerspective, turning } from "./transitions.js";
+import { exitWindow, IN_T, OUT_T, planTransitions, poseProps, seamMotion, seamPerspective, turning } from "./transitions.js";
 import { NUDGE } from "../lib/nudge.js";
 import { planHovers } from "./browser.js";
+import { planProducts } from "./product.js";
 import { buildSpaces, planSpaces, spaceCss } from "./cards.js";
+import { cursorCss, cursorEl, cursorTweens, graphicRun, planCursor, typingTimes } from "./cursor.js";
 import { buildDevices, buildScenes, RUSH, sceneSeams, type DeviceSlot } from "./stage.js";
 import { behindFxClashes } from "./effects.js";
+import { ORBIT_PERSPECTIVE, ORBIT_RETURN, orbitScale, planOrbit } from "./orbit.js";
 
 export interface Format {
   id: "16x9" | "9x16";
@@ -71,6 +74,8 @@ export interface HtmlInput {
   masks?: Record<string, Mask[]>;
   /** Screen recordings to show in a 3D phone (style frame.device): screen parts and B-roll under a bubble. */
   devices?: DeviceSlot[];
+  /** Behind-words whose matte window produced a filled plate (assets/plate.mp4): only these can orbit (ticket 0054). */
+  plates?: string[];
 }
 
 // A behind-word's phases, shared by the word and by the camera that must not fight its Z sign: the retraction of its
@@ -131,7 +136,8 @@ export function buildComposition(input: HtmlInput): {
   const beats: Beats = { ...input.beats, scenes: input.beats.scenes.map((s, i) => ({ ...s, transition: tplan.kinds[i] })) };
   const placements: Record<string, Placement> = {};
   const clashes = behindFxClashes(beats);
-  const notes = [...clashes.map((c) => c.note), ...tplan.notes];
+  const orbit = hasCutout && input.plates?.length ? planOrbit(beats.behind, beats.fx, style, new Set(input.plates)) : { moves: [], notes: [] };
+  const notes = [...clashes.map((c) => c.note), ...tplan.notes, ...orbit.notes];
   // After Effects-style motion blur (templates/vendor/motion-blur.js) on the elements that move fast.
   const blur = style.motion.blur ? ` data-hf-motion-blur='{"samplesPerFrame":8}'` : "";
   const W = f.width, H = f.height, D = r3(beats.duration);
@@ -264,6 +270,39 @@ export function buildComposition(input: HtmlInput): {
       t(`tl.set("#cutout-wrap", { opacity: 0 }, ${r3(b.end + 0.05)});`);
     }
   }
+  // ---------- 2.5D orbit (decisions 6 and 14, ticket 0054). While a word is behind the subject, the footage stack shows the
+  // filled plate instead of the rush, and one common level turns the three planes together: plate deepest, word halfway,
+  // cutout on the pivot plane. Each plane is flat outside its window (a plane pushed back and scaled is resampled), and
+  // the turn comes back to 0 before the cut, so entering and leaving the plate is invisible.
+  const P = Math.round(ORBIT_PERSPECTIVE * unit);
+  if (orbit.moves.length) {
+    t(`tl.set("#orbit", { rotationY: 0, scale: 1 }, 0);`);
+    t(`tl.set("#plate-wrap", { opacity: 0 }, 0);`);
+    for (const m of orbit.moves) {
+      const d = Math.round(m.depth * unit);
+      const k = (z: number) => r3((P + z) / P);
+      t(`tl.set("#plate-wrap", { opacity: 1 }, ${r3(m.start)});`);
+      t(`tl.set("#zl-cam", { z: ${-d}, scale: ${k(d)} }, ${r3(m.start)});`);
+      t(`tl.set("#zl-bw", { z: ${-d / 2}, scale: ${k(d / 2)} }, ${r3(m.start)});`);
+      t(`tl.set("#orbit", { rotationY: 0, scale: 1 }, ${r3(m.start)});`);
+      t(`tl.to("#orbit", { rotationY: ${m.deg}, scale: ${orbitScale(m.deg, m.depth * unit, W)}, duration: ${r3(m.end - ORBIT_RETURN - m.start)}, ease: "power2.out" }, ${r3(m.start)});`);
+      t(`tl.to("#orbit", { rotationY: 0, scale: 1, duration: ${ORBIT_RETURN}, ease: "power2.in" }, ${r3(m.end - ORBIT_RETURN)});`);
+      t(`tl.set("#orbit", { rotationY: 0, scale: 1 }, ${r3(m.end)});`);
+      t(`tl.set("#zl-cam", { z: 0, scale: 1 }, ${r3(m.end)});`);
+      t(`tl.set("#zl-bw", { z: 0, scale: 1 }, ${r3(m.end)});`);
+      t(`tl.set("#plate-wrap", { opacity: 0 }, ${r3(m.end)});`);
+    }
+    // The colour pop turns the rush grey (bw-wrap) under the cutout: the plate gets its grey copy on the same cues.
+    if (beats.fx.some((x) => x.kind === "colorPop")) {
+      t(`tl.set("#plate-bw-wrap", { opacity: 0 }, 0);`);
+      for (const f of beats.fx.filter((x) => x.kind === "colorPop")) {
+        for (const m of orbit.moves.filter((x) => f.at < x.end && f.at + f.duration > x.start)) {
+          t(`tl.set("#plate-bw-wrap", { opacity: 1 }, ${r3(Math.max(m.start, f.at - 0.1))});`);
+          t(`tl.set("#plate-bw-wrap", { opacity: 0 }, ${r3(Math.min(m.end, f.at + f.duration + 0.05))});`);
+        }
+      }
+    }
+  }
   // Camera moves apply to both stacks (.cam = footage under the words, cutout above them) with the same values, so
   // the cutout stays registered on the footage. Two nested levels: .cam alternates framing on jump cuts, .push
   // punches in during behind-words. One baseline each, then plain tweens (repeated fromTo would leak into seeks).
@@ -331,16 +370,31 @@ export function buildComposition(input: HtmlInput): {
   const hoverPlan = planHovers(beats.hovers ?? [], browsers);
   notes.push(...hoverPlan.notes);
   for (const b of browsers) turns.add(b.target);
+  // A product shot is a 3D effect with its own camera (orbit, push): it spends the budget after the browsers, and the
+  // rig, which would fight it for the phone, skips it.
+  const productPlan = planProducts(
+    devices.map((d, i) => ({ target: `dv${i}`, kind: d.kind ?? "phone", role: d.role, start: d.start, end: d.end })),
+    beats.products ?? [], style.frame.product, 3 - turning(tplan.kinds) - browsers.length,
+  );
+  notes.push(...productPlan.notes);
+  for (const p of productPlan.kept) turns.add(p.target);
+  // The screen parts, in the order compose mounts them as devices (screen parts first): a cropped card plays one.
+  const screenSources = new Map<string, { src: string; aspect: number }>();
+  beats.parts.filter((p) => p.kind === "screen").forEach((p, i) => {
+    const d = devices.filter((x) => x.role === "screen")[i];
+    if (d) screenSources.set(p.name, { src: d.src, aspect: d.aspect ?? 0.46 });
+  });
   const spacePlan = planSpaces(beats.spaces ?? [], {
     scenes: beats.scenes, mographs: beats.mographs, behind: beats.behind,
     windows: devices.map((d, i) => ({ target: `dv${i}`, start: d.start, end: d.end })),
-  }, 3 - turning(tplan.kinds) - browsers.length);
+    screens: [...screenSources.keys()],
+  }, 3 - turning(tplan.kinds) - browsers.length - productPlan.kept.length);
   notes.push(...spacePlan.notes);
   const rigPlan = planRig(beats.camera ?? [], {
     scenes: beats.scenes.map((s, i) => ({ ...s, id: `sc${i}` })),
     mographs: beats.mographs.map((m, i) => ({ ...m, id: `mg${i}` })),
     devices: devices.map((d, i) => ({ target: `dv${i}`, start: d.start, end: d.end })),
-  }, 3 - turning(tplan.kinds) - browsers.length - spacePlan.kept.length, turns);
+  }, 3 - turning(tplan.kinds) - browsers.length - productPlan.kept.length - spacePlan.kept.length, turns);
   notes.push(...rigPlan.notes);
   // Element ids are positional (`sc0`, `mg0`, `dv0`): a move's target is the id of the element it wraps.
   const rigOf = (prefix: string) => new Set(rigPlan.kept.filter((c) => c.target.startsWith(prefix)).map((c) => Number(c.target.slice(prefix.length))));
@@ -350,9 +404,11 @@ export function buildComposition(input: HtmlInput): {
     t(`tl.set("${sel}", { ${rigBaseline(c.move)} }, ${r3(c.at)});`);
     t(rigTween(sel, c, unit, W));
   }
-  const dev = buildDevices(devices.map((d, i) => ({ ...d, url: d.url ?? beats.devices?.find((o) => o.target === `dv${i}`)?.url })), style, W, H, t, rigged.dv, hoverPlan.kept);
+  const cursorPlan = planCursor(beats.cursor ?? [], devices.map((d, i) => ({ id: `dv${i}`, start: d.start, end: d.end })));
+  notes.push(...cursorPlan.notes);
+  const dev = buildDevices(devices.map((d, i) => ({ ...d, toEnd: Math.abs(d.end - beats.duration) < 0.05, url: d.url ?? beats.devices?.find((o) => o.target === `dv${i}`)?.url })), style, W, H, t, rigged.dv, hoverPlan.kept, cursorPlan.kept, productPlan.kept);
   const scenes = buildScenes(beats.scenes, style, W, H, blur, t, rigged.sc);
-  const spacesHtml = buildSpaces(spacePlan.kept, W, H, unit, t);
+  const spacesHtml = buildSpaces(spacePlan.kept, W, H, unit, t, screenSources);
   // ---------- 3D transitions, rush side: the rush is one face of the solid (both stacks turn together on .shake, the
   // level the camera effects already share) and is hidden while the scene is on, so one side shows at a time.
   const turning3d = tplan.kinds.some((k) => k !== "portal");
@@ -402,6 +458,8 @@ export function buildComposition(input: HtmlInput): {
   // power4.in path, hiding the move (~15 px seen in 9:16). The exit stays 0.34 s whatever the entry (0.35 flat,
   // 0.55 tipped in 3D): cut-the-curve sets the exit, not the 75 % rule, and every graphic leaves alike.
   const exitX = Math.round(W * 0.12);
+  // The oversized cursor (oversized-cursor): 7.5 % of the frame width, house arrow, tip on the target.
+  const curSize = Math.round(W * 0.075);
   const mgHtml = beats.mographs.map((m, i) => {
     const id = `mg${i}`;
     const dur = r3(m.end - m.start);
@@ -422,13 +480,18 @@ export function buildComposition(input: HtmlInput): {
       words.forEach((_, k) => t(`tl.fromTo("#${id} .q${k}", { y: 24, opacity: 0 }, { y: 0, opacity: 1, duration: 0.25, ease: "power3.out" }, ${r3(m.start + 0.2 + k * gap)});`));
     } else if (m.kind === "url") {
       const chars = [...m.text];
-      inner = `<div class="urlbar"><svg class="lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke-width="2.4"/></svg>` +
-        `<span class="urltext">${chars.map((c, k) => `<span class="uc u${k}" style="opacity:0">${esc(c)}</span>`).join("")}</span><span class="caret">|</span></div>`;
+      inner = `<div class="curwrap"><div class="urlbar"><svg class="lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke-width="2.4"/></svg>` +
+        `<span class="urltext">${chars.map((c, k) => `<span class="uc u${k}" style="opacity:0">${esc(c)}</span>`).join("")}</span><span class="caret">|</span></div>${cursorEl(curSize, 0.16, 0.5)}</div>`;
       enter(`#${id} .urlbar`, m.start);
-      // Typed one character at a time, then a blinking caret (deterministic sets, no timers). Typing is the bar's
-      // sequenced UI life, not a cascade: the 0.5 s stagger cap does not apply to it.
-      chars.forEach((_, k) => t(`tl.set("#${id} .u${k}", { opacity: 1 }, ${r3(m.start + 0.35 + k * 0.045)});`));
-      for (let b = m.start + 0.35; b < m.end - 0.3; b += 0.26) t(`tl.set("#${id} .caret", { opacity: ${Math.round((b - m.start) / 0.26) % 2} }, ${r3(b)});`);
+      // The cursor clicks the bar and the click starts the typing (oversized-cursor: the click ignites the next beat).
+      // The typing is a seeded hand, not a metronome (typingTimes): same text, same rhythm, every render. It is the
+      // bar's sequenced UI life, not a cascade: the 0.5 s stagger cap does not apply to it.
+      const run = graphicRun({ kind: "url", start: m.start, end: m.end, frame: { W, H }, size: curSize });
+      cursorTweens(`#${id} .cursor`, run, true, t);
+      typingTimes(m.text, run.typeFrom, m.text, run.typeBudget).forEach((at, k) => t(`tl.set("#${id} .u${k}", { opacity: 1 }, ${r3(at)});`));
+      // The caret shows from the click (focus) and blinks; it hands over at the first character without a gap.
+      t(`tl.set("#${id} .caret", { opacity: 0 }, ${s});`);
+      for (let b = run.click, n = 0; b < m.end - 0.3; b += 0.26, n++) t(`tl.set("#${id} .caret", { opacity: ${n % 2 === 0 ? 1 : 0} }, ${r3(b)});`);
     } else if (m.kind === "compare") {
       const [a, b] = m.items ?? m.text.split(" vs ");
       inner = `<div class="vs"><div class="side sa">${esc((a ?? "").toUpperCase())}</div><div class="vschip">VS</div><div class="side sb">${esc((b ?? "").toUpperCase())}</div></div>`;
@@ -444,13 +507,15 @@ export function buildComposition(input: HtmlInput): {
       t(`tl.fromTo("#${id} .bar", { scaleX: 0 }, { scaleX: 1, duration: 0.45, ease: "power3.inOut" }, ${r3(m.start + 0.3)});`);
       t(`tl.fromTo("#${id} .mean", { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.3, ease: "power3.out" }, ${r3(m.start + 0.55)});`);
     } else if (m.kind === "cta") {
-      inner = `<div class="cta"><span>${esc(m.text.toUpperCase())}</span><svg viewBox="0 0 24 24"><path d="M5 12h12M12 6l6 6-6 6" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>`;
+      inner = `<div class="curwrap"><div class="cta"><span>${esc(m.text.toUpperCase())}</span><svg viewBox="0 0 24 24"><path d="M5 12h12M12 6l6 6-6 6" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>${cursorEl(curSize, 0.74, 0.5)}</div>`;
       enter(`#${id} .cta`, m.start);
-      // A staged reveal, then one press: a pulse looping in place reads as the video waiting.
+      // A staged reveal, then the cursor's click: the press is the button's reaction to it, on the same frame.
+      const run = graphicRun({ kind: "cta", start: m.start, end: m.end, frame: { W, H }, size: curSize });
+      cursorTweens(`#${id} .cursor`, run, false, t);
       t(`tl.set("#${id} .cta svg", { x: ${Math.round(-40 * unit)}, opacity: 0 }, ${s});`);
       t(`tl.to("#${id} .cta svg", { x: 0, opacity: 1, duration: 0.3, ease: "power4.out" }, ${r3(m.start + 0.35)});`);
-      t(`tl.to("#${id} .cta", { scale: 0.93, duration: 0.08, ease: "power2.in" }, ${r3(m.start + 0.8)});`);
-      t(`tl.to("#${id} .cta", { scale: 1, duration: 0.35, ease: "back.out(1.6)" }, ${r3(m.start + 0.88)});`);
+      t(`tl.to("#${id} .cta", { scale: 0.93, duration: 0.08, ease: "power2.in" }, ${run.click});`);
+      t(`tl.to("#${id} .cta", { scale: 1, duration: 0.35, ease: "back.out(1.6)" }, ${r3(run.click + 0.08)});`);
     } else if (m.kind === "counter") {
       const big = Math.round((vertical ? 150 : 140) * unit);
       inner = `<div class="panel counter"><div class="num" style="font-size:${big}px">0${esc(m.suffix ?? "")}</div>` +
@@ -485,12 +550,29 @@ export function buildComposition(input: HtmlInput): {
   // A scene is the caption while it is on screen.
   const covers = (g: { start: number; end: number }, x: { start: number; end: number }) => Math.min(g.end, x.end) - Math.max(g.start, x.start) > 0.15;
   const shown = beats.captions.filter((g) =>
-    !(style.behind.hideCaptions && beats.behind.some((b) => covers(g, b))) && !beats.scenes.some((sc) => covers(g, sc)));
+    !(style.behind.hideCaptions && beats.behind.some((b) => covers(g, b))) &&
+    // A scene leaves by turning or fading, so a group that starts in its exit would be seen through it (ticket 0055):
+    // the scene is the caption for its whole stay, exit included.
+    !beats.scenes.some((sc, i) => covers(g, sc) || Math.min(g.end, sc.end) - Math.max(g.start, sc.end - exitWindow(tplan.kinds[i])) > 0));
   const caps = buildCaptions(shown, style, W, H, t);
 
   if (style.look.grain > 0) for (const g of grainSets(D)) t(g);
 
   const behindFont = style.fonts.behind;
+  const camStack = `    <div id="frame-cam" class="frame"><div id="cam" class="cam"><div class="push"><div class="shake"><div class="drift">
+      <video id="base" src="assets/cut.mp4" data-start="0" data-duration="${D}" data-media-start="0" data-track-index="1" muted playsinline></video>
+${colorPop ? `      <div id="bw-wrap" style="opacity:0">
+        <video id="bw" src="assets/bw.mp4" data-start="0" data-duration="${D}" data-media-start="0" data-track-index="6" muted playsinline></video>
+      </div>\n` : ""}${orbit.moves.length ? `      <div id="plate-wrap" style="opacity:0">
+        <video id="plate" src="assets/plate.mp4" data-start="0" data-duration="${D}" data-media-start="0" data-track-index="12" muted playsinline></video>
+      </div>\n${colorPop ? `      <div id="plate-bw-wrap" style="opacity:0">
+        <video id="plate-bw" src="assets/plate-bw.mp4" data-start="0" data-duration="${D}" data-media-start="0" data-track-index="13" muted playsinline></video>
+      </div>\n` : ""}` : ""}    </div></div></div></div></div>`;
+  const cutStack = `    <div id="frame-cut" class="frame"><div id="cutcam" class="cam"><div class="push"><div class="shake"><div class="drift">
+      <div id="cutout-wrap" data-layout-allow-occlusion>
+        <video id="cutout" src="assets/subject.webm" data-start="0" data-duration="${D}" data-media-start="0" data-track-index="4" muted playsinline></video>
+      </div>
+    </div></div></div></div></div>\n`;
   const html = `<!doctype html>
 <html lang="fr">
   <head>
@@ -505,12 +587,18 @@ ${beats.captions.some((g) => g.emoji) ? `      @font-face { font-family: "Noto C
       /* Two camera stacks, kept in lockstep: footage (z 1) under the behind-words (z 2), cutout (z 3) above them.
          Each stack is its own stacking context, so the cutout cannot sit inside the footage's. */
       .cam, .push, .shake, .drift { position: absolute; inset: 0; transform-origin: ${originX}% 40%; }
-      #bw-wrap { position: absolute; inset: 0; }
+      #bw-wrap, #plate-bw-wrap { position: absolute; inset: 0; }
       /* .frame carries the stacking order and the frame reductions (card / bubble) of both stacks. */
       .frame { position: absolute; inset: 0; transform-origin: 0 0; overflow: hidden; }
       #frame-cam { z-index: 1; box-shadow: 0 ${Math.round(24 * unit)}px ${Math.round(80 * unit)}px rgba(0,0,0,0.55); }
       #frame-cut { z-index: 3; }
-      #stage { position: absolute; inset: 0; z-index: 0; background: radial-gradient(ellipse at 50% 30%, ${style.frame.stage}, #000 85%); }
+${orbit.moves.length ? `      /* 2.5D orbit: one preserve-3d level around the three planes; the planes keep the stacking order above. */
+      #orbit-scene { position: absolute; inset: 0; z-index: 3; perspective: ${P}px; perspective-origin: 50% 50%; }
+      #orbit { position: absolute; inset: 0; transform-style: preserve-3d; transform-origin: ${originX}% 50%; }
+      .zl { position: absolute; inset: 0; }
+      #zl-cam { z-index: 1; } #zl-bw { z-index: 2; } #zl-cut { z-index: 3; }
+      #plate-wrap { position: absolute; inset: 0; }
+` : ""}      #stage { position: absolute; inset: 0; z-index: 0; background: radial-gradient(ellipse at 50% 30%, ${style.frame.stage}, #000 85%); }
       .broll { position: absolute; left: 0; top: 0; width: ${W}px; height: ${H}px; object-fit: contain; z-index: 0; }
       .cam video { position: absolute; ${videoCss} }
       #cutout-wrap { position: absolute; inset: 0; }
@@ -531,6 +619,7 @@ ${beats.captions.some((g) => g.emoji) ? `      @font-face { font-family: "Noto C
         font-family: "${behindFont}"; font-weight: ${style.fonts.behindWeight}; color: ${c.behind}; letter-spacing: 0.02em;
         ${depth >= 0.5 ? `text-shadow: ${extrude("rgba(0,0,0,0.55)", Math.round(10 * unit * depth))};` : ""} }
       .mg-pos { position: absolute; }
+      ${cursorCss()}
 ${spacePlan.kept.length ? spaceCss(style, unit) + "\n" : ""}${rigPlan.kept.length ? `      .rig { position: absolute; inset: 0; perspective: ${Math.round(1800 * unit)}px; }
       .rigcam { position: absolute; inset: 0; transform-style: preserve-3d; }` : ""}
       .panel { display: inline-block; padding: ${Math.round(18 * unit)}px ${Math.round(34 * unit)}px; border-radius: ${Math.round(22 * unit)}px;
@@ -579,17 +668,12 @@ ${spacePlan.kept.length ? spaceCss(style, unit) + "\n" : ""}${rigPlan.kept.lengt
   </head>
   <body>
     <div id="root" data-composition-id="main" data-start="0" data-duration="${D}" data-width="${W}" data-height="${H}">
-${stageHtml}${bgVideo}${brollHtml}    <div id="frame-cam" class="frame"><div id="cam" class="cam"><div class="push"><div class="shake"><div class="drift">
-      <video id="base" src="assets/cut.mp4" data-start="0" data-duration="${D}" data-media-start="0" data-track-index="1" muted playsinline></video>
-${colorPop ? `      <div id="bw-wrap" style="opacity:0">
-        <video id="bw" src="assets/bw.mp4" data-start="0" data-duration="${D}" data-media-start="0" data-track-index="6" muted playsinline></video>
-      </div>\n` : ""}    </div></div></div></div></div>
-${behindHtml}
-${grainLayer(style)}${hasCutout ? `    <div id="frame-cut" class="frame"><div id="cutcam" class="cam"><div class="push"><div class="shake"><div class="drift">
-      <div id="cutout-wrap" data-layout-allow-occlusion>
-        <video id="cutout" src="assets/subject.webm" data-start="0" data-duration="${D}" data-media-start="0" data-track-index="4" muted playsinline></video>
-      </div>
-    </div></div></div></div></div>\n` : ""}${dev.html}${fxHtml}${letterbox(style, W, H)}
+${stageHtml}${bgVideo}${brollHtml}${orbit.moves.length ? `    <div id="orbit-scene"><div id="orbit">
+      <div id="zl-cam" class="zl">\n` : ""}${camStack}${orbit.moves.length ? `      </div>
+      <div id="zl-bw" class="zl">${behindHtml}</div>
+      <div id="zl-cut" class="zl">\n` : `\n${behindHtml}\n${grainLayer(style)}`}${hasCutout ? cutStack : ""}${orbit.moves.length ? `      </div>
+    </div><!-- /orbit --></div>
+${grainLayer(style)}` : ""}${dev.html}${fxHtml}${letterbox(style, W, H)}
 ${mgHtml}
 ${spacesHtml}
 ${scenes.html}

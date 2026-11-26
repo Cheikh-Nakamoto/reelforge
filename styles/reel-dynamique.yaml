@@ -73,6 +73,7 @@ camera:
   max: 3   # budget 3D (transitions de scène comprises) : orbite sur les scènes, travelling avant sur téléphone et graphismes
 frame:
   device: true
+  product: dark   # une partie écran longue devient un plan produit (fond noir, orbite, poussée macro) : un effet 3D
 look:
   grade: bright-pop
   gradeIntensity: 0.6

@@ -1,3 +1,4 @@
+import { graphicRun, keyCues } from "./cursor.js";
 import { z } from "zod";
 import type { Style } from "../lib/style.js";
 import { endsClause, norm, numericValue, STOPWORDS, type Word } from "../lib/words.js";
@@ -6,6 +7,8 @@ import { behindFxClashes, fxSound, proposeEffects } from "./effects.js";
 import type { MatteReport } from "./matte.js";
 import { proposeSpaces, schedule } from "./cards.js";
 import { proposeCamera, type RigTarget } from "./rig.js";
+import { wantsBrowser } from "./browser.js";
+import { defaultHero } from "./product.js";
 import { proposeTransitions, turning } from "./transitions.js";
 
 const WordZ = z.object({ id: z.string(), text: z.string(), start: z.number(), end: z.number() });
@@ -22,6 +25,8 @@ export const BeatsSchema = z.object({
   behind: z.array(z.object({
     id: z.string(), wordId: z.string().optional(), text: z.string(), start: z.number(), end: z.number(),
     score: z.number().optional(),
+    /** 2.5D orbit of this word, in degrees (signed = direction, 0 = none); absent = the style's `behind.orbit`. */
+    orbit: z.number().min(-6).max(6).optional(),
   })),
   mographs: z.array(z.object({
     id: z.string(),
@@ -35,7 +40,7 @@ export const BeatsSchema = z.object({
     label: z.string().optional(),
     wordId: z.string().optional(),
   })),
-  sfx: z.array(z.object({ id: z.string(), kind: z.enum(["whoosh", "pop", "hit", "click", "glitch"]), at: z.number() })),
+  sfx: z.array(z.object({ id: z.string(), kind: z.enum(["whoosh", "pop", "hit", "click", "key", "glitch"]), at: z.number() })),
   /** Cut-timeline instants of the jump cuts (where the rush was cut), for cut-synced framing changes. */
   cuts: z.array(z.number()).default([]),
   /**
@@ -61,9 +66,9 @@ export const BeatsSchema = z.object({
     emphasis: z.number().int().optional(),
     /**
      * How the picture hands over to the scene and back (3D budget, decision 23): "portal" is the inverse zoom-through,
-     * "cube" and "flip" turn the rush and the scene as two faces of one solid.
+     * "cube", "flip" and "stack" turn the rush and the scene as two faces of one solid.
      */
-    transition: z.enum(["portal", "cube", "flip"]).optional(),
+    transition: z.enum(["portal", "cube", "flip", "stack"]).optional(),
   })).default([]),
   /** Parts of an assembled video (several rushes): screen recordings have no speaker to cut out. */
   parts: z.array(z.object({ name: z.string(), kind: z.enum(["face", "screen"]), start: z.number(), end: z.number() })).default([]),
@@ -107,6 +112,14 @@ export const BeatsSchema = z.object({
       suffix: z.string().optional(),
       label: z.string().optional(),
       at: z.number().optional(),
+      /**
+       * A rectangle cut out of a screen recording, shown as video in place of the card's text (ticket 0057): `part` is
+       * the name of a `kind: screen` part, `from` the second of the recording where it starts, `x y w h` positions of
+       * the page from 0 to 1 (like `hovers`). No model finds the elements: the editor places them from a frame.
+       */
+      crop: z.object({
+        part: z.string(), from: z.number().min(0), x: z.number(), y: z.number(), w: z.number(), h: z.number(),
+      }).optional(),
     })),
     /** Why it is there, for the reviewer. */
     reason: z.string().optional(),
@@ -133,6 +146,28 @@ export const BeatsSchema = z.object({
     duration: z.number(),
     x: z.number(), y: z.number(), w: z.number(), h: z.number(),
     label: z.string().optional(),
+  })).default([]),
+  /**
+   * The oversized cursor on a screen recording (`target`: `dv<i>`, a phone or a browser): positions of the screen from 0
+   * to 1 (`x`, `y` = the arrow's tip), the instant it is there, and whether it clicks. It enters from beyond the screen
+   * before the first point, glides from point to point, and leaves after the last. A click sounds (audio.ts).
+   */
+  cursor: z.array(z.object({
+    id: z.string(),
+    target: z.string(),
+    points: z.array(z.object({ x: z.number(), y: z.number(), at: z.number(), click: z.boolean().default(false) })),
+  })).default([]),
+  /**
+   * Product shots (decision 23, ticket 0017): a phone showing a screen recording (`target`: `dv<i>`), lit like a launch
+   * film (plain ground, slow orbit, glass sweep, floor reflection, macro push into the screen). `background` is the
+   * ground, or "none" to refuse the default. `title` is revealed letter by letter (18 letters at most). A product shot
+   * spends one of the 3 3D effects.
+   */
+  products: z.array(z.object({
+    id: z.string(),
+    target: z.string(),
+    background: z.enum(["dark", "light", "none"]).default("dark"),
+    title: z.string().optional(),
   })).default([]),
   notes: z.array(z.string()).default([]),
 });
@@ -226,6 +261,20 @@ export function matteWindowFor(b: { start: number; end: number }) {
  * `checkWindow` mattes a candidate window at full rate and says whether it is stable; a rejected candidate is
  * replaced by the next best word. Without a survey (no person found) no word goes behind.
  */
+/**
+ * A click is synchronised with a press the viewer sees, so it stays; the other cue that lands within `gap` of it (a hit
+ * on the cut just before the CTA) moves earlier until the two sounds are distinct (the click was inaudible 27 ms after
+ * a hit). Keys are the typing's own ticks and are left alone.
+ */
+export function separateClicks(sfx: Beats["sfx"], gap = 0.15): void {
+  for (const c of sfx.filter((x) => x.kind === "click")) {
+    for (const o of sfx) {
+      if (o === c || o.kind === "click" || o.kind === "key" || Math.abs(o.at - c.at) >= gap) continue;
+      o.at = Math.max(0, Math.round((c.at - gap) * 1000) / 1000);
+    }
+  }
+}
+
 export async function proposeBeats(
   words: Word[],
   rms: number[],
@@ -234,7 +283,7 @@ export async function proposeBeats(
   matte: MatteReport | null,
   checkWindow?: (start: number, end: number) => Promise<{ ok: boolean; why?: string }>,
   cuts: number[] = [],
-  assembly: { parts: Beats["parts"]; frames: Beats["frames"]; transitions?: number[] } = { parts: [], frames: [] },
+  assembly: { parts: Beats["parts"]; frames: Beats["frames"]; transitions?: number[]; aspects?: number[] } = { parts: [], frames: [] },
 ): Promise<Beats> {
   const notes: string[] = [];
   // No speaker to cut out on a screen recording, nor while the footage is reduced to a card or bubble.
@@ -386,16 +435,32 @@ export async function proposeBeats(
 
   // ---- 3D camera rig: phones (as compose mounts them: screen parts, then B-roll under a bubble), scenes, graphics
   const devices: RigTarget[] = [];
+  // A recording that compose will mount as a browser already spends one 3D effect there (planDevices): it takes no
+  // dolly here, and that budget stays for a scene or a graphic. `aspects` = the recordings' shapes, in device order.
+  const browsers = new Set<string>();
+  const slots: { target: string; kind: "phone" | "browser"; role: "screen" | "broll"; start: number; end: number }[] = [];
   if (style.frame.device) {
-    for (const p of assembly.parts) if (p.kind === "screen") devices.push({ target: `dv${devices.length}`, start: p.start, end: p.end });
-    for (const f of frames) if (f.broll) devices.push({ target: `dv${devices.length}`, start: f.start, end: f.end });
+    const slot = (start: number, end: number, role: "screen" | "broll") => {
+      const target = `dv${devices.length}`;
+      const aspect = assembly.aspects?.[devices.length];
+      const said = captions.filter((c) => c.end > start && c.start < end).flatMap((c) => c.words.map((w) => w.text)).join(" ");
+      const browser = aspect !== undefined && wantsBrowser({ aspect, text: said });
+      if (browser) browsers.add(target);
+      slots.push({ target, kind: browser ? "browser" : "phone", role, start, end });
+      devices.push({ target, start, end });
+    };
+    for (const p of assembly.parts) if (p.kind === "screen") slot(p.start, p.end, "screen");
+    for (const f of frames) if (f.broll) slot(f.start, f.end, "broll");
   }
+  // The default product shot (product.ts) has its own camera, like a browser: no dolly, and it counts in the budget.
+  const hero = style.frame.product !== "none" ? defaultHero(slots) : undefined;
+  if (hero) browsers.add(hero.target);
   // Scenes that turn (cube, flip) spend 3D effects first; the rig takes what is left of the budget.
   const turns = proposeTransitions(scenes, { fx, behind, duration }, style);
   scenes.forEach((s, i) => { if (turns[i] !== "portal") s.transition = turns[i]; });
   const camera = proposeCamera({ scenes, mographs, devices }, style, {
-    used: turning(turns) + spaces.length,
-    skip: new Set(turns.flatMap((k, i) => (k === "portal" ? [] : [`sc${i}`]))),
+    used: turning(turns) + spaces.length + browsers.size,
+    skip: new Set([...browsers, ...turns.flatMap((k, i) => (k === "portal" ? [] : [`sc${i}`]))]),
   });
 
   // ---- sound design cues (one cue per moment: an effect does not stack a second sound on a graphic's)
@@ -423,8 +488,17 @@ export async function proposeBeats(
     }
     for (const m of mographs) {
       if (m.kind === "url") {
-        // Keystrokes while the address types itself (the bar starts typing 0.35 s in).
-        for (let k = 0; k < Math.min(4, m.text.length); k++) sfx.push({ id: "", kind: "click", at: r(m.start + 0.38 + k * 0.13) });
+        // The cursor's click lands on the same instant as the bar's focus; then a key tick under each character when
+        // the style asks for it (the schedule is the one the composition types on).
+        const run = graphicRun({ kind: "url", start: m.start, end: m.end, frame: { W: 1080, H: 1920 }, size: 80 });
+        sfx.push({ id: "", kind: "click", at: run.click });
+        if (style.audio.keys) for (const k of keyCues(m.text, run.typeFrom, m.text, run.typeBudget)) sfx.push({ id: "", kind: k.kind, at: k.at });
+        continue;
+      }
+      if (m.kind === "cta") {
+        // The pop of the arrival, then the click that presses the button.
+        add("pop", m.start);
+        sfx.push({ id: "", kind: "click", at: graphicRun({ kind: "cta", start: m.start, end: m.end, frame: { W: 1080, H: 1920 }, size: 80 }).click });
         continue;
       }
       add(m.kind === "counter" || m.kind === "hook" ? "hit" : "pop", m.start);
@@ -436,13 +510,14 @@ export async function proposeBeats(
       // A ladder ticks on each of its zoom steps.
       if (f.kind === "ladder") for (let s = 1; s < 4; s++) sfx.push({ id: "", kind: "click", at: r(f.at + (s * (f.duration - 0.18)) / 4) });
     }
+    separateClicks(sfx);
     sfx.sort((a, b) => a.at - b.at).forEach((x, i) => (x.id = `sfx${i}`));
   }
 
   if (!behind.length && style.behind.enabled && matte && matte.verdict !== "bad") {
     notes.push("Aucun mot fort trouvé hors des zones instables.");
   }
-  return { duration: r(duration), captions, behind, mographs, sfx, cuts: cuts.map(r), fx, frames, scenes, camera, spaces, devices: [], hovers: [], parts: assembly.parts, notes };
+  return { duration: r(duration), captions, behind, mographs, sfx, cuts: cuts.map(r), fx, frames, scenes, camera, spaces, devices: [], hovers: [], cursor: [], products: [], parts: assembly.parts, notes };
 }
 
 const r = (t: number) => Math.round(t * 1000) / 1000;
@@ -456,7 +531,7 @@ export function beatsSummary(b: Beats): string {
     `Durée ${b.duration.toFixed(1)} s · ${b.captions.length} groupes de sous-titres · ${b.behind.length} mot(s) derrière · ` +
       `${b.mographs.length} motion graphic(s) · ${b.fx.length} effet(s) · ${b.sfx.length} SFX`,
   ];
-  for (const x of b.behind) lines.push(`  derrière  ${x.start.toFixed(2)}–${x.end.toFixed(2)}  « ${x.text} » (score ${x.score ?? "-"})`);
+  for (const x of b.behind) lines.push(`  derrière  ${x.start.toFixed(2)}–${x.end.toFixed(2)}  « ${x.text} » (score ${x.score ?? "-"}${x.orbit === undefined ? "" : `, orbite ${x.orbit}°`})`);
   for (const s of b.scenes) lines.push(`  scène     ${s.start.toFixed(2)}–${s.end.toFixed(2)}  « ${s.words.map((w) => w.text).join(" ")} »${s.transition && s.transition !== "portal" ? ` · transition ${s.transition}` : ""}`);
   for (const f of b.frames) lines.push(`  cadre ${f.mode.padEnd(6)} ${f.start.toFixed(2)}–${f.end.toFixed(2)}  ${f.broll ? `sur ${f.broll.src} ` : ""}${f.reason ?? ""}`);
   for (const f of b.fx) lines.push(`  fx ${f.kind.padEnd(9)} ${f.at.toFixed(2)}–${(f.at + f.duration).toFixed(2)}  ${f.reason ?? ""}`);
@@ -464,6 +539,7 @@ export function beatsSummary(b: Beats): string {
   for (const c of b.camera ?? []) lines.push(`  caméra ${c.move.padEnd(6)} ${c.at.toFixed(2)}–${(c.at + c.duration).toFixed(2)}  sur ${c.target} ${c.reason ?? ""}`);
   for (const sp of b.spaces ?? []) lines.push(`  espace    ${sp.start.toFixed(2)}–${sp.end.toFixed(2)}  ${sp.cards.length} cartes (${sp.cards.map((c) => `${c.kind} « ${c.text} »`).join(", ")}) ${sp.reason ?? ""}`);
   for (const d of b.devices ?? []) lines.push(`  appareil ${d.target} = ${d.kind}${d.url ? ` (${d.url})` : ""}`);
+  for (const p of b.products ?? []) lines.push(`  produit   ${p.target} sur fond ${p.background}${p.title ? ` « ${p.title} »` : ""}`);
   for (const h of b.hovers ?? []) lines.push(`  survol    ${h.at.toFixed(2)}–${(h.at + h.duration).toFixed(2)}  sur ${h.target} (${h.x}, ${h.y}, ${h.w}×${h.h})${h.label ? ` « ${h.label} »` : ""}`);
   for (const n of b.notes) lines.push(`  ⚠ ${n}`);
   // Told at review, not only in QA: a hand-edited camera effect under a behind-word is neutralized at composition.

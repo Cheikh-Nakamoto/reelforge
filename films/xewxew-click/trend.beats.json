@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "audio": "assets/music/trend.mp3",
+  "beats": [
+    {
+      "time": 0.045,
+      "strength": 0.523
+    },
+    {
+      "time": 0.515,
+      "strength": 0.52
+    },
+    {
+      "time": 1.005,
+      "strength": 0.248
+    },
+    {
+      "time": 1.505,
+      "strength": 0.047
+    },
+    {
+      "time": 2.015,
+      "strength": 0.095
+    },
+    {
+      "time": 2.505,
+      "strength": 0.17
+    },
+    {
+      "time": 3.005,
+      "strength": 0.171
+    },
+    {
+      "time": 3.505,
+      "strength": 0.118
+    },
+    {
+      "time": 3.995,
+      "strength": 0.733
+    },
+    {
+      "time": 4.505,
+      "strength": 0.937
+    },
+    {
+      "time": 4.995,
+      "strength": 0.427
+    },
+    {
+      "time": 5.505,
+      "strength": 0.046
+    },
+    {
+      "time": 6.015,
+      "strength": 0.086
+    },
+    {
+      "time": 6.505,
+      "strength": 0.792
+    },
+    {
+      "time": 6.995,
+      "strength": 0.586
+    },
+    {
+      "time": 7.505,
+      "strength": 0.148
+    },
+    {
+      "time": 7.995,
+      "strength": 0.719
+    },
+    {
+      "time": 8.505,
+      "strength": 0.754
+    },
+    {
+      "time": 8.995,
+      "strength": 0.394
+    },
+    {
+      "time": 9.495,
+      "strength": 0.861
+    },
+    {
+      "time": 10.015,
+      "strength": 0.996
+    },
+    {
+      "time": 10.505,
+      "strength": 1
+    },
+    {
+      "time": 10.995,
+      "strength": 0.612
+    },
+    {
+      "time": 11.505,
+      "strength": 0.779
+    },
+    {
+      "time": 11.995,
+      "strength": 0.852
+    },
+    {
+      "time": 12.515,
+      "strength": 0.949
+    },
+    {
+      "time": 13.005,
+      "strength": 0.393
+    },
+    {
+      "time": 13.505,
+      "strength": 0.132
+    },
+    {
+      "time": 14.005,
+      "strength": 0.15
+    },
+    {
+      "time": 14.505,
+      "strength": 0.038
+    },
+    {
+      "time": 15.005,
+      "strength": 0.004
+    }
+  ]
+}

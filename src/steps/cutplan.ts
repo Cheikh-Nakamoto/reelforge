@@ -1,7 +1,7 @@
 import type { Silence } from "../lib/ffmpeg.js";
-import { endsClause, FILLERS, norm, RESTART_MARKERS, type Word } from "../lib/words.js";
+import { endsClause, endsSentence, FILLERS, norm, RESTART_MARKERS, type Word } from "../lib/words.js";
 
-export type CutReason = "filler" | "stutter" | "retake" | "restart-marker" | "manual";
+export type CutReason = "filler" | "stutter" | "retake" | "restart-marker" | "hallucination" | "manual";
 
 export interface PlanWord extends Word {
   keep: boolean;
@@ -63,6 +63,51 @@ function commonPrefix(a: string[], b: string[]): number {
   return k;
 }
 
+/** Credits ASR models invent on noise or music (token sequences, normalized). */
+const HALLUCINATED = [
+  ["soustitrage"], ["soustitres"], ["societe", "radiocanada"], ["radiocanada"], ["abonnezvous"],
+  ["merci", "d'avoir", "regarde"], ["amara", "org"], ["thanks", "for", "watching"], ["subtitles", "by"],
+];
+
+/**
+ * Indices of words the ASR most likely invented on a rush with no speech: known subtitle credits, and sentences
+ * (3+ words) ending alike, 3+ times, at a regular period (gaps within 25 % of their mean), which no speaker does.
+ */
+export function findHallucinations(words: Word[]): Set<number> {
+  const out = new Set<number>();
+  const toks = words.map((w) => norm(w.text));
+  for (const pat of HALLUCINATED) {
+    for (let i = 0; i + pat.length <= toks.length; i++) {
+      if (pat.every((t, k) => toks[i + k] === t)) pat.forEach((_, k) => out.add(i + k));
+    }
+  }
+  const sentences: number[][] = [];
+  let cur: number[] = [];
+  words.forEach((w, i) => {
+    cur.push(i);
+    if (endsSentence(w.text)) {
+      sentences.push(cur);
+      cur = [];
+    }
+  });
+  if (cur.length) sentences.push(cur);
+  const byText = new Map<string, number[][]>();
+  for (const s of sentences) {
+    if (s.length < 3) continue;
+    // The last three words: a loop restarts its opening differently ("C'est un peu plus de pousse" / "Je vais faire…").
+    const key = s.slice(-3).map((i) => toks[i]).join(" ");
+    byText.set(key, [...(byText.get(key) ?? []), s]);
+  }
+  for (const group of byText.values()) {
+    if (group.length < 3) continue;
+    const starts = group.map((s) => words[s[0]].start);
+    const gaps = starts.slice(1).map((t, k) => t - starts[k]);
+    const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+    if (mean > 0 && gaps.every((g) => Math.abs(g - mean) <= 0.25 * mean)) group.forEach((s) => s.forEach((i) => out.add(i)));
+  }
+  return out;
+}
+
 /**
  * Mark words to drop. Deterministic, no model:
  *  - fillers ("euh", "bah"…) when they stand alone;
@@ -73,6 +118,8 @@ function commonPrefix(a: string[], b: string[]): number {
 export function markWords(words: Word[], p: CutParams): PlanWord[] {
   const out: PlanWord[] = words.map((w) => ({ ...w, keep: true }));
   const toks = words.map((w) => norm(w.text));
+
+  for (const i of findHallucinations(words)) Object.assign(out[i], { keep: false, reason: "hallucination" });
 
   if (p.removeFillers) {
     toks.forEach((t, i) => {
@@ -113,6 +160,7 @@ export function markWords(words: Word[], p: CutParams): PlanWord[] {
     });
     for (const a of drop) {
       for (const i of phrases[a].idx) {
+        if (out[i].reason === "hallucination") continue;
         const reason = out[phrases[a].idx[0]].reason === "restart-marker" ? "restart-marker" : "retake";
         Object.assign(out[i], { keep: false, reason });
       }
@@ -198,7 +246,8 @@ const r = (t: number) => Math.round(t * 1000) / 1000;
 
 export function makePlan(words: Word[], silences: Silence[], duration: number, p: CutParams): CutPlan {
   const marked = markWords(words, p);
-  const keep = buildSegments(marked, silences, duration, p);
+  // No word survives (a rush without speech, or every word judged invented): the clip is the content, keep it whole.
+  const keep = marked.some((w) => w.keep) ? buildSegments(marked, silences, duration, p) : [{ start: 0, end: r(duration) }];
   return {
     version: 1,
     sourceDuration: r(duration),
@@ -253,6 +302,7 @@ const REASON_FR: Record<CutReason, string> = {
   stutter: "bégaiement",
   retake: "prise ratée",
   "restart-marker": "reprise annoncée",
+  hallucination: "mots inventés par la transcription",
   manual: "retiré à la main",
 };
 

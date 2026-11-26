@@ -214,3 +214,67 @@ test("the composition drops a sequence that does not fit and keeps the notes", (
   assert.doesNotMatch(out.html, /class="spcam"/);
   assert.ok(out.notes.some((n) => /^Séquence de cartes sp0/.test(n)));
 });
+
+// ---- ticket 0057: cards cut out of a screen recording ----
+const crop = { part: "ecran.mp4", from: 3, x: 0.1, y: 0.2, w: 0.5, h: 0.25 };
+const cropSpace = (c: object = crop): Space => {
+  const s = space(3, 4, 14);
+  s.cards[1] = { id: "c1", kind: "callout", text: "Le bouton", at: 7, crop: c } as Space["cards"][number];
+  return s;
+};
+const screenCtx = { scenes: [], mographs: [], behind: [], windows: [], screens: ["ecran.mp4"] };
+
+test("the schema reads a card's crop, and old cards without one", () => {
+  const b = BeatsSchema.parse({ ...base, spaces: [cropSpace()] });
+  assert.deepEqual(b.spaces[0].cards[1].crop, crop);
+  assert.equal(BeatsSchema.parse({ ...base, spaces: [space()] }).spaces[0].cards[0].crop, undefined);
+  assert.throws(() => BeatsSchema.parse({ ...base, spaces: [cropSpace({ part: "a" })] }));
+});
+
+test("planSpaces drops a card whose part does not exist or whose rectangle leaves the page, and says why", () => {
+  assert.equal(planSpaces([cropSpace()], screenCtx, 3).kept.length, 1);
+  for (const [bad, why] of [
+    [{ ...crop, part: "autre.mp4" }, /partie/],
+    [{ ...crop, x: 0.7 }, /page/],
+    [{ ...crop, y: -0.1 }, /page/],
+    [{ ...crop, w: 0 }, /page/],
+  ] as [object, RegExp][]) {
+    const out = planSpaces([cropSpace(bad)], screenCtx, 3);
+    // 3 cards minus the bad one: the sequence stays (2 is enough) and the note names the card
+    assert.equal(out.kept.length, 1);
+    assert.equal(out.kept[0].cards.length, 2);
+    assert.ok(out.notes.some((n) => /^Carte c1 de la séquence sp0/.test(n) && why.test(n)), out.notes.join("|"));
+  }
+  const two = cropSpace({ ...crop, part: "x" });
+  two.cards = two.cards.slice(0, 2);
+  assert.equal(planSpaces([two], screenCtx, 3).kept.length, 0, "a sequence left with one card goes");
+});
+
+test("the composition mounts the part's video in the card, timed, with no tween on the video itself", () => {
+  const beats = BeatsSchema.parse({ ...base, parts: [{ name: "ecran.mp4", kind: "screen", start: 20, end: 26 }], spaces: [cropSpace()] });
+  for (const fmt of ["9x16", "16x9"] as const) {
+    const src = fmt === "9x16" ? vertical : { width: 1920, height: 1080 };
+    const out = buildComposition({ beats, style, format: FORMATS[fmt], src, matte: null, hasCutout: false,
+      devices: [{ src: "assets/part-0.mp4", start: 20, end: 26, from: 0, role: "screen", aspect: 16 / 9 }] });
+    assert.ok(!out.notes.some((n) => /^Carte c1/.test(n)), out.notes.join("|"));
+    const v = out.html.match(/<video id="sp0c1v"[^>]*>/);
+    assert.ok(v, "a video in the card");
+    assert.match(v[0], /src="assets\/part-0\.mp4"/);
+    assert.match(v[0], /data-start="4.12"/);
+    assert.match(v[0], /data-duration="9.88"/);
+    assert.match(v[0], /data-media-start="3"/);
+    assert.match(v[0], /muted/);
+    assert.match(out.html, /\.sp \{[^}]*position: absolute[^}]*\}/, "z-index only works on a positioned wrapper");
+    const tweened = out.html.split("\n").filter((l) => /tl\.\w+\(/.test(l) && /sp0c1v/.test(l));
+    assert.deepEqual(tweened, [], "nothing tweens the video");
+    assert.doesNotMatch(out.html.match(/<div id="sp0"[^>]*>/)![0], /data-start|class="clip/, "a timed wrapper may not hold a video");
+    assert.ok(!/<video id="sp0c1v"[\s\S]*?<\/video>[\s\S]*class="uc-main"[^>]*>Le bouton/.test(out.html.split('id="sp0"')[1]?.split('class="cd cd2')[0] ?? ""), "the video replaces the text");
+  }
+});
+
+test("the composition drops a crop card when the recording is not mounted", () => {
+  const beats = BeatsSchema.parse({ ...base, parts: [{ name: "ecran.mp4", kind: "screen", start: 20, end: 26 }], spaces: [cropSpace()] });
+  const out = buildComposition({ beats, style, format: FORMATS["9x16"], src: vertical, matte: null, hasCutout: false });
+  assert.ok(out.notes.some((n) => /^Carte c1/.test(n) && /partie/.test(n)));
+  assert.ok(!out.html.includes("sp0c1v"));
+});
