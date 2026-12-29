@@ -13,6 +13,7 @@ import { alphaMask, assembleSubject, matteWindow, recordWindows, type MatteRepor
 import type { Mask, Placement } from "./placement.js";
 import type { DeviceSlot } from "./stage.js";
 import { fxBakeFilter } from "./effects.js";
+import { bakePixelSheets, pixelSheets, usesPixelFont } from "./pixel.js";
 import { seamLedger } from "./seams.js";
 import { planDevices } from "./browser.js";
 import { planTransitions, turning } from "./transitions.js";
@@ -158,7 +159,7 @@ export async function applyCompose(
   const dirs = formats.map((f) => join(project.stepDir("compose"), f));
 
   await cached(project, "compose", {
-    code: codeOf(import.meta.url, "./beats.js", "./html.js", "./placement.js", "./look.js", "./effects.js", "./stage.js", "./contextual.js", "./seams.js", "./browser.js", "./cards.js", "./rig.js", "./transitions.js", "./orbit.js", "./plate.js", "../lib/nudge.js"),
+    code: codeOf(import.meta.url, "./beats.js", "./html.js", "./placement.js", "./look.js", "./effects.js", "./pixel.js", "./stage.js", "./contextual.js", "./seams.js", "./browser.js", "./cards.js", "./rig.js", "./transitions.js", "./orbit.js", "./plate.js", "../lib/nudge.js"),
     inputs: [cut, beatsPath],
     params: { formats, style, check: opts.check !== false },
     version: 7,
@@ -233,6 +234,8 @@ export async function applyCompose(
       if (style.look.grain > 0) await grainTexture(join(assets, "grain.png"));
       for (const [i, fr] of beats.frames.entries()) if (fr.broll) linkOrCopy(resolveBroll(fr.broll.src), join(assets, `broll-${i}.mp4`));
       if (style.motion.blur) copyFileSync(join(ROOT, "templates", "vendor", "motion-blur.js"), join(assets, "motion-blur.js"));
+      if (usesPixelFont(style)) copyFileSync(join(ROOT, "templates", "fonts", "jersey-10", "jersey-10-latin-400-normal.woff2"), join(assets, "jersey-10.woff2"));
+      await bakePixelSheets(pixelSheets(style, f.width, f.height, beats.fx), style.pixel.palette, assets);
       // Screen recordings in a 3D phone: each screen part (its own cut video) and each B-roll under a bubble.
       const devices: DeviceSlot[] = [];
       if (style.frame.device) {

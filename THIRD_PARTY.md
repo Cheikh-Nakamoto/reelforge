@@ -1,12 +1,14 @@
 # Third-party software and models
 
-studio's own code is under the [PolyForm Noncommercial License 1.0.0](LICENSE). It bundles **one** piece of
-third-party code, listed first; everything else is installed by npm or downloaded on first use into the user's
+studio's own code is under the [PolyForm Noncommercial License 1.0.0](LICENSE). It bundles **three**
+third-party items, listed first; everything else is installed by npm or downloaded on first use into the user's
 caches (`~/.cache/hyperframes/`, `node_modules/`). Each keeps its own licence.
 
 | Bundled file | Origin | Licence |
 |---|---|---|
 | `templates/vendor/motion-blur.js` | HyperFrames registry, `registry/components/motion-blur` (HeyGen), script body unmodified | Apache-2.0, copy in `templates/vendor/LICENSE-hyperframes-apache-2.0.txt` |
+| `templates/vendor/pixelfx/` | [PixelFX](https://github.com/patch-gg/pixelfx), commit `5294518ce7c72e48b6100a744596e0acf57f2826`; draws the sprite sheets of the pixel effects | MIT, copy in the folder |
+| `templates/fonts/jersey-10/` | [Jersey 10](https://github.com/scfried/soft-type-jersey), latin subset from `@fontsource/jersey-10` 6.0.0 | OFL-1.1, copy in the folder |
 
 | Component | Used for | Licence | Fetched by |
 |---|---|---|---|

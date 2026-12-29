@@ -187,6 +187,13 @@ films/<name>/           hand-made films with no rush (music only): setup, storyb
    `d3-scale` and `d3-shape` only run in Node, exact versions; no `d3-selection` or `d3-transition`, whose clock a seek
    does not control. Text is measured by an estimated width per font, tested against overlaps: HyperFrames' `check` and
    a look at the frames stay the judge.
+28. **Pixel art is drawn once as sprite sheets, then seeked** (style `pixel-arcade`; the maintainer's call, 2026-12-29).
+   Compose runs PixelFX (MIT, vendored in `templates/vendor/pixelfx/`, pinned commit) in Node and writes PNG sheets
+   (`pixel.ts`); the page only steps a `background-position`, one `set` per frame, so any seek shows the same picture.
+   Pixels are for overlays, type and graphics, never for the footage: a pixelated face is lost. `pixelHit` rides on a
+   graphic outside the effect budget; `pixelWipe` is an overlay effect and closes fully on its cut. Font: Jersey 10
+   (OFL), because Pixelify Sans, tried first, reads C as O and 35 as 3S. It has one weight and small capitals, hence
+   `font-weight: 400 900` (no fake bold) and `size-adjust: 130%` (studio's fixed sizes hold) in its `@font-face`.
 
 ## HyperFrames contract (the parts that bit us)
 

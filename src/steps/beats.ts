@@ -86,10 +86,10 @@ export const BeatsSchema = z.object({
   })).default([]),
   /** Parts of an assembled video (several rushes): screen recordings have no speaker to cut out. */
   parts: z.array(z.object({ name: z.string(), kind: z.enum(["face", "screen"]), start: z.number(), end: z.number() })).default([]),
-  /** Visual effects: camera shake, zoom punch, white flash, whip pan, light leak, colour pop (subject in colour). */
+  /** Visual effects: camera shake, zoom punch, white flash, whip pan, light leak, colour pop (subject in colour), pixel art. */
   fx: z.array(z.object({
     id: z.string(),
-    kind: z.enum(["shake", "zoomPunch", "flash", "whip", "lightLeak", "colorPop", "rgbSplit", "glitch", "strobe", "ladder"]),
+    kind: z.enum(["shake", "zoomPunch", "flash", "whip", "lightLeak", "colorPop", "rgbSplit", "glitch", "strobe", "ladder", "pixelHit", "pixelWipe"]),
     at: z.number(),
     duration: z.number(),
     /** Why it is there (strong word, cut, keyword…), for the reviewer. */

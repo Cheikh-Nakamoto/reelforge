@@ -2,6 +2,7 @@ import type { Style } from "../lib/style.js";
 import type { Beats } from "./beats.js";
 import type { MatteReport } from "./matte.js";
 import { placeBehind, type Mask, type Placement } from "./placement.js";
+import { pixelLayer, usesPixelFont } from "./pixel.js";
 import { CHAR_EM, esc, extrude, r1, r3 } from "../lib/markup.js";
 import { buildCaptions, captionZone } from "./captions.js";
 import { planRig, rigBaseline, rigTween } from "./rig.js";
@@ -446,6 +447,16 @@ export function buildComposition(input: HtmlInput): {
   const mgX = vertical ? 0 : Math.round(W * 0.06);
   // Below the letterbox bar when there is one: the bars paint over everything and cut the title off.
   const mgY = Math.round(Math.max(H * (vertical ? 0.075 : 0.09), barHeight(style, W, H) + H * 0.02));
+  // A pixel hit bursts from the graphic it marks: centred in 9:16, from the panel's estimated width in 16:9.
+  const pixelHtml = pixelLayer(beats.fx, style, W, H, t, (f) => {
+    const m = beats.mographs.find((g) => (g.kind === "counter" || g.kind === "callout") && Math.abs(g.start - f.at) < 0.05);
+    if (!m) return { x: W / 2, y: Math.round(H * 0.2) };
+    const em = CHAR_EM[style.fonts.graphic] ?? 0.62;
+    const half = m.kind === "counter"
+      ? Math.max(`${m.value ?? ""}${m.suffix ?? ""}`.length * 140 * em, (m.label ?? "").length * 40 * (em + 0.06)) / 2 + CHART_PAD.x
+      : (m.text.length * 46 * em) / 2 + 60;
+    return { x: vertical ? W / 2 : Math.round(mgX + half * unit), y: Math.round(mgY + (m.kind === "counter" ? 130 : 50) * unit) };
+  });
   const depth = style.motion.depth;
   // Entrance of a graphic: flat slide, or a 3D tip-in from below the horizon when the style has depth.
   // A side entry (side 1) comes from the right, travelling left like every exit: the film's one current.
@@ -590,7 +601,7 @@ ${colorPop ? `      <div id="bw-wrap" style="opacity:0">
     <meta name="viewport" content="width=${W}, height=${H}" />
     <script src="assets/gsap.min.js"></script>
     <style>
-${beats.captions.some((g) => g.emoji) ? `      @font-face { font-family: "Noto Color Emoji"; src: local("Noto Color Emoji"); }\n` : ""}      * { margin: 0; padding: 0; box-sizing: border-box; }
+${beats.captions.some((g) => g.emoji) ? `      @font-face { font-family: "Noto Color Emoji"; src: local("Noto Color Emoji"); }\n` : ""}${usesPixelFont(style) ? `      @font-face { font-family: "Jersey 10"; font-weight: 400 900; size-adjust: 130%; src: url(assets/jersey-10.woff2) format("woff2"); }\n` : ""}${pixelHtml ? `      .px-clip { z-index: 4; overflow: hidden; pointer-events: none; }\n      .px { position: absolute; background-repeat: no-repeat; image-rendering: pixelated; }\n` : ""}      * { margin: 0; padding: 0; box-sizing: border-box; }
       html, body { width: ${W}px; height: ${H}px; overflow: hidden; background: #000; }
       #root { position: relative; width: ${W}px; height: ${H}px; overflow: hidden; background: #000; }
       .clip { position: absolute; inset: 0; }
@@ -684,7 +695,7 @@ ${stageHtml}${bgVideo}${brollHtml}${orbit.moves.length ? `    <div id="orbit-sce
       <div id="zl-bw" class="zl">${behindHtml}</div>
       <div id="zl-cut" class="zl">\n` : `\n${behindHtml}\n${grainLayer(style)}`}${hasCutout ? cutStack : ""}${orbit.moves.length ? `      </div>
     </div><!-- /orbit --></div>
-${grainLayer(style)}` : ""}${dev.html}${fxHtml}${letterbox(style, W, H)}
+${grainLayer(style)}` : ""}${dev.html}${fxHtml}${pixelHtml}${letterbox(style, W, H)}
 ${mgHtml}
 ${spacesHtml}
 ${scenes.html}

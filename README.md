@@ -94,13 +94,14 @@ it, drive studio from the CLI or from a client running a local model.
 
 ## Styles
 
-Three styles ship in `styles/` (YAML, schema in `styles/style.schema.json`):
+Four styles ship in `styles/` (YAML, schema in `styles/style.schema.json`):
 
 | Style | Feel |
 |---|---|
 | `cinematic` | unhurried rhythm, editorial captions rising word by word (key word in serif italic), one tracked-out word behind the subject, contrast grade, grain, 2.39 letterbox in 16:9 |
 | `tech-explainer` | pill captions (the spoken word on an accent pill), monospace panels and counters, callouts on steps, traps and key ideas, clean grade, light zoom on cuts |
 | `reel-dynamique` | tight cuts, alternating zoom on every cut, bold two-word uppercase captions slammed in mid-frame, up to three giant words behind the subject, punchy SFX |
+| `pixel-arcade` | retro video game: pixel type for captions, words and counters, a burst of pixels behind a landing graphic, a wipe of pixel tiles on a cut; the face stays sharp |
 
 Copy one to make your own; every key is documented in `src/lib/style.ts`.
 

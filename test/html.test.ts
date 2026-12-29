@@ -37,7 +37,7 @@ const series = (form: Chart["form"], at: number): Chart => ({
 
 test("every shipped style loads", () => {
   const names = listStyles().map((s) => s.name).sort();
-  assert.deepEqual(names, ["cinematic", "reel-dynamique", "tech-explainer"]);
+  assert.deepEqual(names, ["cinematic", "pixel-arcade", "reel-dynamique", "tech-explainer"]);
 });
 
 test("the cutout stack paints above the behind-word, the footage below it", () => {
@@ -636,5 +636,26 @@ test("a chart is drawn in its panel for each form, sized to leave the head and t
       assert.match(html, /tl\.\w+\("#mg0 \./, "driven by the page's one timeline");
       assert.doesNotMatch(html, /undefined|NaN/, `${form} ${fmt}`);
     }
+  }
+});
+
+test("pixel effects draw a stepped sprite over the picture, only in a style or an edit that has them", () => {
+  const fx = [
+    { id: "fx0", kind: "pixelHit", at: 5, duration: 0.9 },
+    { id: "fx1", kind: "pixelWipe", at: 7.55, duration: 0.9 },
+  ] as Beats["fx"];
+  for (const fmt of ["9x16", "16x9"] as const) {
+    const base = { beats: { ...beats, fx }, style: loadStyle("pixel-arcade"), format: FORMATS[fmt], src: vertical, matte, hasCutout: true };
+    const html = buildHtml(base);
+    assert.match(html, /@font-face \{ font-family: "Jersey 10"; font-weight: 400 900; size-adjust: 130%;[^}]*url\(assets\/jersey-10\.woff2\)/);
+    assert.match(html, /data-start="5" data-duration="0\.9"[^>]*><div id="px0" class="px"[^>]*url\(assets\/pixel-hit\.png\)/);
+    assert.match(html, /url\(assets\/pixel-wipe\.png\)/);
+    assert.equal(html.match(/tl\.set\("#px0", \{ backgroundPosition/g)?.length, 27, "one step per frame at 30 fps");
+    assert.match(html, /\.px \{[^}]*image-rendering: pixelated/);
+    assert.doesNotMatch(html, /undefined|NaN/);
+  }
+  for (const name of ["cinematic", "tech-explainer", "reel-dynamique"]) {
+    const html = buildHtml({ beats, style: loadStyle(name), format: FORMATS["9x16"], src: vertical, matte, hasCutout: true });
+    assert.doesNotMatch(html, /pixel|class="px/i, name);
   }
 });

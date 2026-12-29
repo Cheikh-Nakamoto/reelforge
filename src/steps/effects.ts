@@ -1,6 +1,7 @@
 import type { Style } from "../lib/style.js";
 import { norm, type Word } from "../lib/words.js";
 import type { Beats } from "./beats.js";
+import { PIXEL_FX, WIPE_DURATION, pixelHitName } from "./pixel.js";
 
 type Fx = Beats["fx"][number];
 type Kind = Fx["kind"];
@@ -17,6 +18,8 @@ export const FX_DURATION: Record<Kind, number> = {
   glitch: 0.32,
   strobe: 0.4,
   ladder: 1,
+  pixelHit: PIXEL_FX["crit-hit"].duration,
+  pixelWipe: WIPE_DURATION,
 };
 
 /**
@@ -25,9 +28,9 @@ export const FX_DURATION: Record<Kind, number> = {
  */
 const LAYER: Record<Kind, "camera" | "overlay" | "baked" | "free"> = {
   shake: "camera", zoomPunch: "camera", ladder: "camera", whip: "camera",
-  flash: "overlay", strobe: "overlay",
+  flash: "overlay", strobe: "overlay", pixelWipe: "overlay",
   rgbSplit: "baked", glitch: "baked",
-  lightLeak: "free", colorPop: "free",
+  lightLeak: "free", colorPop: "free", pixelHit: "free",
 };
 
 interface Candidate {
@@ -80,7 +83,7 @@ export function proposeEffects(
     usable.filter((c) => !busy.some((b) => c > b.start && c < b.end)).forEach((c, i) => {
       if (i % e.cutEvery !== e.cutEvery - 1) return;
       const kind: Kind = cutMode === "mix" ? (["whip", "flash", "glitch"] as const)[Math.floor(i / e.cutEvery) % 3] : cutMode;
-      // Whip and flash straddle the cut: they start just before it.
+      // Whip, flash and wipe straddle the cut: they start just before it.
       cands.push({ kind, at: Math.max(0, c - FX_DURATION[kind] / 2), reason: "coupe", priority: 3 });
     });
   }
@@ -130,6 +133,15 @@ export function proposeEffects(
     }
   }
 
+  // Pixel hit: dresses the impact of a graphic that already got one, outside the budget (nothing new is picked).
+  if (style.pixel.hit !== "none") {
+    for (const m of beats.mographs.filter((x) => x.kind === "counter" || x.kind === "callout")) {
+      const duration = PIXEL_FX[pixelHitName(style)].duration;
+      const o = out.find((x) => (x.kind === "zoomPunch" || x.kind === "shake") && Math.abs(x.at - m.start) < 0.3);
+      if (o && m.start + duration <= D) out.push({ id: "", kind: "pixelHit", at: r(m.start), duration, reason: `avec ${m.kind} « ${m.text} »` });
+    }
+  }
+
   // Colour pop: the world goes black and white under each behind-word (the cutout keeps the subject in colour).
   if (e.colorPop) {
     for (const b of beats.behind) {
@@ -141,7 +153,7 @@ export function proposeEffects(
 
 /** Sound cue that goes with an effect, if any. */
 export function fxSound(kind: Kind): Beats["sfx"][number]["kind"] | null {
-  if (kind === "whip") return "whoosh";
+  if (kind === "whip" || kind === "pixelWipe") return "whoosh";
   if (kind === "flash" || kind === "shake" || kind === "strobe") return "hit";
   if (kind === "zoomPunch") return "pop";
   if (kind === "glitch") return "glitch";
