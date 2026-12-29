@@ -143,7 +143,7 @@ export function spaceTimeline(s: Space, idx: number, W: number, H: number, unit:
   return out;
 }
 
-const KINDS: Record<Mograph["kind"], { tag: string; glyph: string }> = {
+const KINDS: Record<SpaceCard["kind"], { tag: string; glyph: string }> = {
   counter: { tag: "CHIFFRE", glyph: "#" }, list: { tag: "LISTE", glyph: "1" }, callout: { tag: "ALERTE", glyph: "!" },
   question: { tag: "QUESTION", glyph: "?" }, definition: { tag: "DÉFINITION", glyph: "i" }, compare: { tag: "COMPARAISON", glyph: "⇄" },
   badge: { tag: "BADGE", glyph: "★" }, url: { tag: "LIEN", glyph: "↗" }, cta: { tag: "ACTION", glyph: "→" },
@@ -333,7 +333,8 @@ export function proposeSpaces(
       const space: Space = {
         id: "", start, end,
         cards: part.map((m, k) => ({
-          id: m.id, kind: m.kind, text: m.text, at: f[k],
+          id: m.id, kind: m.kind as SpaceCard["kind"], // `ELIGIBLE` keeps charts out: they stay whole and flat.
+          text: m.text, at: f[k],
           ...(m.items ? { items: m.items } : {}), ...(m.value !== undefined ? { value: m.value } : {}),
           ...(m.suffix !== undefined ? { suffix: m.suffix } : {}), ...(m.label ? { label: m.label } : {}),
         })),

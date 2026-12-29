@@ -172,6 +172,28 @@ films/<name>/           hand-made films with no rush (music only): setup, storyb
    Earshot (pykeio/earshot, MIT OR Apache-2.0, neural VAD, no npm package) is prototyped outside `src/` on real noisy
    rushes first; if it wins it is an optional complement to `findSilences`, which stays the deterministic default
    (decision 4).
+26. **OpenCut by files, outside studio** (OpenCut asked for by the maintainer, 2026-12-29; the file bridge is a proposal, to confirm). `opencut.ts` exports an applied cut to
+   `work/<project>/opencut/` for a hand finish: plans re-encoded on frame boundaries (a stream copy starts on keyframes,
+   so plans would overlap), SRT, and the mix and renders only if their step is still valid. Files, because OpenCut
+   classic (MIT, archived) keeps its projects in IndexedDB with no project import, and the rewrite's editor API and MCP
+   are only announced; revisit when they ship. Never bundled or launched by studio: its production build loads an
+   analytics script (decision 17). The return is a new rush, not an edit of `cutplan.json`: clips reordered by hand do
+   not fit a plan that only moves forward in time.
+27. **Spoken series become charts: D3 for the maths, GSAP for the motion** (the maintainer's call, 2026-12-29).
+   `series.ts` reads several figures of one unit, each with its own spoken label, and `chart.ts` draws them as SVG: a
+   line for dates, bars for a comparison, a ring when percentages make a whole. A chart states facts, so a doubt gives
+   nothing (the counters stay) and no value, total or missing share is ever computed. The axis starts at zero, one accent
+   marks one point, every point carries its name and figure (no legend), and it appears when its number is spoken.
+   `d3-scale` and `d3-shape` only run in Node, exact versions; no `d3-selection` or `d3-transition`, whose clock a seek
+   does not control. Text is measured by an estimated width per font, tested against overlaps: HyperFrames' `check` and
+   a look at the frames stay the judge.
+28. **Pixel art is drawn once as sprite sheets, then seeked** (style `pixel-arcade`; the maintainer's call, 2026-12-29).
+   Compose runs PixelFX (MIT, vendored in `templates/vendor/pixelfx/`, pinned commit) in Node and writes PNG sheets
+   (`pixel.ts`); the page only steps a `background-position`, one `set` per frame, so any seek shows the same picture.
+   Pixels are for overlays, type and graphics, never for the footage: a pixelated face is lost. `pixelHit` rides on a
+   graphic outside the effect budget; `pixelWipe` is an overlay effect and closes fully on its cut. Font: Jersey 10
+   (OFL), because Pixelify Sans, tried first, reads C as O and 35 as 3S. It has one weight and small capitals, hence
+   `font-weight: 400 900` (no fake bold) and `size-adjust: 130%` (studio's fixed sizes hold) in its `@font-face`.
 
 ## HyperFrames contract (the parts that bit us)
 

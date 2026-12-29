@@ -1,17 +1,20 @@
 # Third-party software and models
 
-studio's own code is under the [PolyForm Noncommercial License 1.0.0](LICENSE). It bundles **one** piece of
-third-party code, listed first; everything else is installed by npm or downloaded on first use into the user's
+studio's own code is under the [PolyForm Noncommercial License 1.0.0](LICENSE). It bundles **three**
+third-party items, listed first; everything else is installed by npm or downloaded on first use into the user's
 caches (`~/.cache/hyperframes/`, `node_modules/`). Each keeps its own licence.
 
 | Bundled file | Origin | Licence |
 |---|---|---|
 | `templates/vendor/motion-blur.js` | HyperFrames registry, `registry/components/motion-blur` (HeyGen), script body unmodified | Apache-2.0, copy in `templates/vendor/LICENSE-hyperframes-apache-2.0.txt` |
+| `templates/vendor/pixelfx/` | [PixelFX](https://github.com/patch-gg/pixelfx), commit `5294518ce7c72e48b6100a744596e0acf57f2826`; draws the sprite sheets of the pixel effects | MIT, copy in the folder |
+| `templates/fonts/jersey-10/` | [Jersey 10](https://github.com/scfried/soft-type-jersey), latin subset from `@fontsource/jersey-10` 6.0.0 | OFL-1.1, copy in the folder |
 
 | Component | Used for | Licence | Fetched by |
 |---|---|---|---|
 | [HyperFrames](https://github.com/heygen-com/hyperframes) 0.8.188 (pinned) | composition, rendering, transcription and matting front-end | Apache-2.0 | npm |
 | [GSAP](https://gsap.com) 3.15 | animation timelines in generated compositions (copied into each `work/` project) | GSAP Standard "no charge" licence: free including commercial use, **except** no-code visual animation builders that compete with Webflow | npm |
+| [d3-scale](https://github.com/d3/d3-scale) 4.0.3, [d3-shape](https://github.com/d3/d3-shape) 3.2.1, with d3-array 3.2.5, d3-color 3.1.1, d3-format 3.1.3, d3-interpolate 3.0.2, d3-path 3.1.1, d3-time 3.1.1, d3-time-format 4.1.1, internmap 2.0.3 | geometry of the animated charts, computed in Node (never loaded by a page) | ISC | npm |
 | [Model Context Protocol SDK](https://github.com/modelcontextprotocol/typescript-sdk) | MCP server | MIT | npm |
 | [zod](https://zod.dev), [yaml](https://eemeli.org/yaml) | schemas, style files | MIT, ISC | npm |
 | [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), int8 ONNX export by [csukuangfj](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8) | default speech recognition | **CC BY 4.0**: attribution required, see below | `hyperframes models install parakeet` |
@@ -38,6 +41,11 @@ Recognition 2020).
   `HYPERFRAMES_SKIP_SKILLS=1`.
 - Not used, on licence grounds: Remotion (company licence above three people), RobustVideoMatting (GPL-3.0),
   MODNet weights (CC BY-NC-SA), BRIA RMBG (non-commercial / paid).
+
+## Works with, not included
+
+- [OpenCut classic](https://github.com/opencut-app/opencut-classic) (MIT): a browser editor the user installs on their
+  own. `studio opencut` writes standard MP4, WAV and SRT files for it; no OpenCut code is copied or linked.
 
 ## Music and sound effects
 

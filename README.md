@@ -88,16 +88,20 @@ it, drive studio from the CLI or from a client running a local model.
   to 9:16 around the subject.
 - **QA**: one contact sheet per export (1 frame per second, timestamps), loudness and true peak, HyperFrames
   `lint`/`check`, and a `receipt.json` of every version, model and parameter used.
+- **Hand finish in OpenCut**: `studio opencut <project>` exports the reviewed cut as numbered clips, SRT captions,
+  the mix and the renders, ready to import into [OpenCut](https://github.com/opencut-app/opencut-classic), a separate
+  MIT browser editor.
 
 ## Styles
 
-Three styles ship in `styles/` (YAML, schema in `styles/style.schema.json`):
+Four styles ship in `styles/` (YAML, schema in `styles/style.schema.json`):
 
 | Style | Feel |
 |---|---|
 | `cinematic` | unhurried rhythm, editorial captions rising word by word (key word in serif italic), one tracked-out word behind the subject, contrast grade, grain, 2.39 letterbox in 16:9 |
 | `tech-explainer` | pill captions (the spoken word on an accent pill), monospace panels and counters, callouts on steps, traps and key ideas, clean grade, light zoom on cuts |
 | `reel-dynamique` | tight cuts, alternating zoom on every cut, bold two-word uppercase captions slammed in mid-frame, up to three giant words behind the subject, punchy SFX |
+| `pixel-arcade` | retro video game: pixel type for captions, words and counters, a burst of pixels behind a landing graphic, a wipe of pixel tiles on a cut; the face stays sharp |
 
 Copy one to make your own; every key is documented in `src/lib/style.ts`.
 
@@ -177,7 +181,7 @@ claude mcp add studio -- node /path/to/studio/dist/mcp.js
 
 Then: *"Monte rushs/my-video.mp4 en style reel-dynamique."* Tools: `studio_create_project`, `studio_cut_review`,
 `studio_cut_apply`, `studio_beats`, `studio_produce`, `studio_step`, `studio_qa`, `studio_status`,
-`studio_reference`, `studio_doctor`, `studio_list_styles`, `studio_list_projects`.
+`studio_reference`, `studio_opencut`, `studio_doctor`, `studio_list_styles`, `studio_list_projects`.
 
 ## Known limits
 
@@ -189,6 +193,9 @@ Then: *"Monte rushs/my-video.mp4 en style reel-dynamique."* Tools: `studio_creat
   does not read captions (no OCR): pick the caption look from the reference's frames.
 - Speech recognition can miss or mis-hear hesitations ("euh" heard as a word); the agent review of the cut plan is
   where they are caught.
+- OpenCut is not bundled and has no project import, so the export is one way: a video edited there comes back as a new
+  rush. Its rewrite is not usable yet and the classic version is archived; run it locally, because its production
+  build loads an analytics script (`cdn.databuddy.cc`).
 - Tested in French only so far, on a synthetic fixture; real-footage tests are in progress. Other languages
   Parakeet covers should transcribe, but the filler, restart and stop-word lexicons in `src/lib/words.ts` are
   French.

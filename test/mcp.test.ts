@@ -14,7 +14,7 @@ test("the MCP server exposes the pipeline tools", { skip: !existsSync(SERVER) &&
   try {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
-    for (const n of ["studio_create_project", "studio_cut_review", "studio_cut_apply", "studio_beats", "studio_produce", "studio_qa", "studio_status", "studio_reference"]) {
+    for (const n of ["studio_create_project", "studio_cut_review", "studio_cut_apply", "studio_beats", "studio_produce", "studio_qa", "studio_status", "studio_reference", "studio_opencut"]) {
       assert.ok(names.includes(n), `missing tool ${n}`);
     }
     const styles = await client.callTool({ name: "studio_list_styles", arguments: {} });

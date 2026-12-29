@@ -2,6 +2,7 @@ import type { Style } from "../lib/style.js";
 import type { Beats } from "./beats.js";
 import type { MatteReport } from "./matte.js";
 import { placeBehind, type Mask, type Placement } from "./placement.js";
+import { pixelLayer, usesPixelFont } from "./pixel.js";
 import { CHAR_EM, esc, extrude, r1, r3 } from "../lib/markup.js";
 import { buildCaptions, captionZone } from "./captions.js";
 import { planRig, rigBaseline, rigTween } from "./rig.js";
@@ -12,6 +13,7 @@ import { planProducts } from "./product.js";
 import { buildSpaces, planSpaces, spaceCss } from "./cards.js";
 import { cursorCss, cursorEl, cursorTweens, graphicRun, planCursor, typingTimes } from "./cursor.js";
 import { buildDevices, buildScenes, RUSH, sceneSeams, type DeviceSlot } from "./stage.js";
+import { buildChart, CHART_PAD, chartRoom } from "./chart.js";
 import { behindFxClashes } from "./effects.js";
 import { ORBIT_PERSPECTIVE, ORBIT_RETURN, orbitScale, planOrbit } from "./orbit.js";
 
@@ -443,7 +445,18 @@ export function buildComposition(input: HtmlInput): {
   // ---------- motion graphics
   let listN = 0;
   const mgX = vertical ? 0 : Math.round(W * 0.06);
-  const mgY = Math.round(H * (vertical ? 0.075 : 0.09));
+  // Below the letterbox bar when there is one: the bars paint over everything and cut the title off.
+  const mgY = Math.round(Math.max(H * (vertical ? 0.075 : 0.09), barHeight(style, W, H) + H * 0.02));
+  // A pixel hit bursts from the graphic it marks: centred in 9:16, from the panel's estimated width in 16:9.
+  const pixelHtml = pixelLayer(beats.fx, style, W, H, t, (f) => {
+    const m = beats.mographs.find((g) => (g.kind === "counter" || g.kind === "callout") && Math.abs(g.start - f.at) < 0.05);
+    if (!m) return { x: W / 2, y: Math.round(H * 0.2) };
+    const em = CHAR_EM[style.fonts.graphic] ?? 0.62;
+    const half = m.kind === "counter"
+      ? Math.max(`${m.value ?? ""}${m.suffix ?? ""}`.length * 140 * em, (m.label ?? "").length * 40 * (em + 0.06)) / 2 + CHART_PAD.x
+      : (m.text.length * 46 * em) / 2 + 60;
+    return { x: vertical ? W / 2 : Math.round(mgX + half * unit), y: Math.round(mgY + (m.kind === "counter" ? 130 : 50) * unit) };
+  });
   const depth = style.motion.depth;
   // Entrance of a graphic: flat slide, or a 3D tip-in from below the horizon when the style has depth.
   // A side entry (side 1) comes from the right, travelling left like every exit: the film's one current.
@@ -460,6 +473,9 @@ export function buildComposition(input: HtmlInput): {
   const exitX = Math.round(W * 0.12);
   // The oversized cursor (oversized-cursor): 7.5 % of the frame width, house arrow, tip on the target.
   const curSize = Math.round(W * 0.075);
+  // A chart plays while the rush is a card (beats.ts asks for it): the head's place is the one it has in that card.
+  const card = cardBox(style, W, H);
+  const chartSize = chartRoom(W, H, mgY, card.y + toComp(layout, 0.5, matte?.headTop ?? 0.2).y * card.s, capTop);
   const mgHtml = beats.mographs.map((m, i) => {
     const id = `mg${i}`;
     const dur = r3(m.end - m.start);
@@ -524,6 +540,11 @@ export function buildComposition(input: HtmlInput): {
       // The count is the panel's sustained motion (sequenced UI life), not an entrance: 0.9 s is over the entry cap.
       t(`(() => { const o = { v: 0 }; const el = document.querySelector("#${id} .num"); ` +
         `tl.to(o, { v: ${m.value ?? 0}, duration: 0.9, ease: "power2.out", onUpdate: () => { el.textContent = fmt(o.v, ${m.value ?? 0}) + ${JSON.stringify(m.suffix ?? "")}; } }, ${r3(m.start + 0.1)}); })();`);
+    } else if (m.kind === "chart" && m.chart) {
+      const chart = buildChart({ id, ...m.chart, title: m.label, ...chartSize, start: m.start, style, unit1: unit });
+      inner = `<div class="panel">${chart.svg}</div>`;
+      enter(`#${id} .panel`, m.start);
+      chart.tweens.forEach((l) => t(l));
     } else if (m.kind === "underline") {
       inner = `<div class="panel plain"><div class="kw">${esc(m.text.toUpperCase())}</div><div class="bar"></div></div>`;
       // The word rises like a flat graphic entrance (same distance, ease and duration), so the two read as one family.
@@ -580,7 +601,7 @@ ${colorPop ? `      <div id="bw-wrap" style="opacity:0">
     <meta name="viewport" content="width=${W}, height=${H}" />
     <script src="assets/gsap.min.js"></script>
     <style>
-${beats.captions.some((g) => g.emoji) ? `      @font-face { font-family: "Noto Color Emoji"; src: local("Noto Color Emoji"); }\n` : ""}      * { margin: 0; padding: 0; box-sizing: border-box; }
+${beats.captions.some((g) => g.emoji) ? `      @font-face { font-family: "Noto Color Emoji"; src: local("Noto Color Emoji"); }\n` : ""}${usesPixelFont(style) ? `      @font-face { font-family: "Jersey 10"; font-weight: 400 900; size-adjust: 130%; src: url(assets/jersey-10.woff2) format("woff2"); }\n` : ""}${pixelHtml ? `      .px-clip { z-index: 4; overflow: hidden; pointer-events: none; }\n      .px { position: absolute; background-repeat: no-repeat; image-rendering: pixelated; }\n` : ""}      * { margin: 0; padding: 0; box-sizing: border-box; }
       html, body { width: ${W}px; height: ${H}px; overflow: hidden; background: #000; }
       #root { position: relative; width: ${W}px; height: ${H}px; overflow: hidden; background: #000; }
       .clip { position: absolute; inset: 0; }
@@ -622,8 +643,9 @@ ${orbit.moves.length ? `      /* 2.5D orbit: one preserve-3d level around the th
       ${cursorCss()}
 ${spacePlan.kept.length ? spaceCss(style, unit) + "\n" : ""}${rigPlan.kept.length ? `      .rig { position: absolute; inset: 0; perspective: ${Math.round(1800 * unit)}px; }
       .rigcam { position: absolute; inset: 0; transform-style: preserve-3d; }` : ""}
-      .panel { display: inline-block; padding: ${Math.round(18 * unit)}px ${Math.round(34 * unit)}px; border-radius: ${Math.round(22 * unit)}px;
+      .panel { display: inline-block; padding: ${Math.round(CHART_PAD.y * unit)}px ${Math.round(CHART_PAD.x * unit)}px; border-radius: ${Math.round(22 * unit)}px;
         background: ${c.panel}; color: ${c.text}; font-family: "${style.fonts.graphic}"; }
+      .chart { display: block; }
       .panel.plain { background: transparent; padding: 0; }
       .counter .num { font-weight: 900; line-height: 1; color: ${c.accent}; font-variant-numeric: tabular-nums; }
       .counter .lbl { font-size: ${Math.round(40 * unit)}px; font-weight: 700; margin-top: ${Math.round(8 * unit)}px; text-transform: uppercase; letter-spacing: 0.06em; }
@@ -673,7 +695,7 @@ ${stageHtml}${bgVideo}${brollHtml}${orbit.moves.length ? `    <div id="orbit-sce
       <div id="zl-bw" class="zl">${behindHtml}</div>
       <div id="zl-cut" class="zl">\n` : `\n${behindHtml}\n${grainLayer(style)}`}${hasCutout ? cutStack : ""}${orbit.moves.length ? `      </div>
     </div><!-- /orbit --></div>
-${grainLayer(style)}` : ""}${dev.html}${fxHtml}${letterbox(style, W, H)}
+${grainLayer(style)}` : ""}${dev.html}${fxHtml}${pixelHtml}${letterbox(style, W, H)}
 ${mgHtml}
 ${spacesHtml}
 ${scenes.html}
@@ -710,6 +732,12 @@ function nudge(t: (s: string) => void, from: FramePose, to: FramePose, at: numbe
   }
 }
 
+/** Where the rush sits, and at what scale, once shrunk into its card. */
+function cardBox(style: Style, W: number, H: number) {
+  const s = style.frame.cardScale;
+  return { s, x: (W - W * s) / 2, y: Math.min(H * (H > W ? 0.2 : 0.16), H * 0.97 - H * s) };
+}
+
 /**
  * Frame reductions. The `.frame` wrappers of both camera stacks move together (origin top-left: x, y, scale), so the
  * cutout stays registered. Corners round only while reduced (a set, not a tween: radius is paint-only but would
@@ -721,10 +749,9 @@ function buildFrames(frames: Beats["frames"], style: Style, W: number, H: number
   t(`tl.set(".frame", { x: 0, y: 0, scale: 1, borderRadius: 0 }, 0);`);
   let brollHtml = "";
   frames.forEach((f, i) => {
-    const s = f.mode === "card" ? style.frame.cardScale : style.frame.bubbleScale;
-    const w = W * s, h = H * s;
-    const x = f.mode === "card" ? (W - w) / 2 : W - w - W * 0.05;
-    const y = f.mode === "card" ? Math.min(H * (vertical ? 0.2 : 0.16), H * 0.97 - h) : H * (vertical ? 0.06 : 0.07);
+    const bubble = style.frame.bubbleScale;
+    const { s, x, y } = f.mode === "card" ? cardBox(style, W, H)
+      : { s: bubble, x: W - W * bubble - W * 0.05, y: H * (vertical ? 0.06 : 0.07) };
     const radius = r3((style.frame.radius * unit) / s);
     const io = Math.min(0.45, (f.end - f.start) / 3);
     t(`tl.set(".frame", { borderRadius: ${radius} }, ${r3(f.start)});`);
@@ -841,11 +868,16 @@ function grainSets(D: number): string[] {
   return out;
 }
 
-/** Black bars to `look.letterbox` (landscape only: a vertical frame has no room to spare). */
-function letterbox(style: Style, W: number, H: number): string {
+/** Height of one letterbox bar, 0 without bars (landscape only: a vertical frame has no room to spare). */
+function barHeight(style: Style, W: number, H: number): number {
   const ratio = style.look.letterbox;
-  if (!ratio || H > W || W / H >= ratio) return "";
-  const bar = Math.round((H - W / ratio) / 2);
+  return !ratio || H > W || W / H >= ratio ? 0 : Math.round((H - W / ratio) / 2);
+}
+
+/** Black bars to `look.letterbox`. */
+function letterbox(style: Style, W: number, H: number): string {
+  const bar = barHeight(style, W, H);
+  if (!bar) return "";
   return `    <div id="lb-top" class="bar-lb" style="top:0;height:${bar}px"></div>
     <div id="lb-bottom" class="bar-lb" style="bottom:0;height:${bar}px"></div>\n`;
 }

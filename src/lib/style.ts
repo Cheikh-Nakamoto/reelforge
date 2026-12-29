@@ -186,8 +186,8 @@ export const StyleSchema = z.object({
     maxPer10s: z.number().min(0).max(6).default(2),
     /** On strong words (behind-words, counters, callouts): a fast zoom punch, a camera shake, or both. */
     strongWord: z.enum(["none", "zoomPunch", "shake", "both"]).default("none"),
-    /** On jump cuts: a white flash, a whip pan, a glitch, or all three in turn (mix). */
-    cuts: z.enum(["none", "flash", "whip", "glitch", "mix"]).default("none"),
+    /** On jump cuts: a white flash, a whip pan, a glitch, those three in turn (mix), or a pixel art wipe that closes on the cut. */
+    cuts: z.enum(["none", "flash", "whip", "glitch", "mix", "pixelWipe"]).default("none"),
     /** Only every Nth usable cut gets the cut effect. */
     cutEvery: z.number().int().min(1).max(10).default(3),
     /** Warm light leaks sweeping across the frame, spread over the video. */
@@ -205,6 +205,15 @@ export const StyleSchema = z.object({
     })).default([]),
     /** Scales shake amplitude, punch size and flash strength. */
     intensity: z.number().min(0.2).max(2).default(1),
+  }).prefault({}),
+  /** Pixel art drawn once into sprite sheets (src/steps/pixel.ts). It only dresses moments `effects` already picked. */
+  pixel: z.object({
+    /** Behind a counter or a callout that gets a zoom punch or a shake: a pixel strike or a confetti burst. */
+    hit: z.enum(["none", "crit-hit", "confetti"]).default("none"),
+    /** The wipe `effects.cuts: pixelWipe` plays. */
+    wipe: z.enum(["diamond-wipe", "pixel-dissolve"]).default("diamond-wipe"),
+    /** Colours of both, dark to light (#rrggbb); the wipe fills the frame with the first. Default: the effect's own. */
+    palette: z.array(z.string().regex(/^#[0-9a-fA-F]{6}$/)).min(2).max(8).optional(),
   }).prefault({}),
   look: z.object({
     /** Colour look baked by FFmpeg (src/steps/look.ts). */

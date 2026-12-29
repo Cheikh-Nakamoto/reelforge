@@ -1,6 +1,6 @@
 ---
 name: studio
-description: Edit a face-cam rush into a finished video with the local `studio` MCP server (cut silences, fillers and failed takes, animated captions, words behind the speaker, keyword-triggered motion graphics, sound design, 16:9 and 9:16 exports, contact-sheet QA). Use when the user asks to edit, cut, caption or "monter" a talking-head video, a rush or a reel, or names a studio style (cinematic, tech-explainer, reel-dynamique).
+description: Edit a face-cam rush into a finished video with the local `studio` MCP server (cut silences, fillers and failed takes, animated captions, words behind the speaker, keyword-triggered motion graphics, sound design, 16:9 and 9:16 exports, contact-sheet QA). Use when the user asks to edit, cut, caption or "monter" a talking-head video, a rush or a reel, or names a studio style (cinematic, tech-explainer, reel-dynamique, pixel-arcade).
 ---
 
 # studio
@@ -42,7 +42,7 @@ the user can select (`/mcp__studio__demo-produit`, `/mcp__studio__questionnaire`
 
 1. **Pick a style.** Skip when a recipe or answers were given. `studio_list_styles`. If the user did not name one, propose one in a sentence from the
    content (calm storytelling → `cinematic`; a tutorial or product explanation → `tech-explainer`; a short,
-   punchy social clip → `reel-dynamique`) and continue unless they object.
+   punchy social clip → `reel-dynamique`; retro or video-game look → `pixel-arcade`) and continue unless they object.
 2. **Create.** `studio_create_project { source, style }` starts a background job (ingest + transcription +
    first cut plan). Poll `studio_status { project }` every ~20 s until the job is `done`.
    - Default ASR is `hybrid` (whisper's words, Parakeet's word times). Brand names and URLs are often misheard
@@ -71,6 +71,10 @@ the user can select (`/mcp__studio__demo-produit`, `/mcp__studio__questionnaire`
    - contextual graphics: `hook` (opening title: two words that say what the video is about; rewrite `items` if the
      pick is weak), `url` (typed address bar), `question`, `compare` (A vs B), `definition`, `cta` (last third).
      Drop any that misreads the sentence;
+   - `chart` (several spoken figures of one unit: `form` line, bar or share, `unit`, `points`): check every label and
+     value against the transcript, a misheard figure is a false fact on screen. Wrong pairing you cannot settle from the
+     words: delete the chart. Never add a point that is not spoken. `title` is optional: a few words that say what is
+     measured;
    - caption key words (`emphasis`, index in the group) and `emoji`: one per group at most, never on a sad or
      serious sentence. Groups are 2–3 words: keep them short, merge only a word left alone that reads wrong.
      The look comes from the style (`captions.look`: bold, pill, editorial, minimal; `captions.animation`: pop,
@@ -78,7 +82,7 @@ the user can select (`/mcp__studio__demo-produit`, `/mcp__studio__questionnaire`
    - caption text: a brand, a URL or a name misheard everywhere ("khemrafa.clic" for xewxew.click) is fixed once
      with `studio_fix_words { project, replace }` on the transcript, then `studio_beats propose`; a one-off typo
      can be fixed in the beats (each word's `text`), never the timing;
-   - `fx` (shake, zoomPunch, flash, whip, strobe, ladder, glitch, rgbSplit, lightLeak, colorPop): each has a
+   - `fx` (shake, zoomPunch, flash, whip, strobe, ladder, glitch, rgbSplit, lightLeak, colorPop, pixelHit, pixelWipe): each has a
      `reason`. Keep them on moments that deserve them; delete one that lands on a calm or sad sentence, or on a cut
      between two sentences of the same thought. Fewer is better: the style already caps the density. A glitch suits
      tech words (bug, erreur, hack), a strobe a shout ("attention"), a ladder the opening of a long take; two
@@ -267,6 +271,7 @@ render).
 | 06-audio | `voice.wav`, `mix.wav`, `audio.json` |
 | 07-render | `<project>_16x9.mp4`, `<project>_9x16.mp4`, `receipt.json` (versions, models, style hash) |
 | 08-qa | `sheet_*.png`, `qa.json`, `qa.md` |
+| opencut | on request (`studio_opencut`): `plans/01.mp4`…, `cut.mp4`, `<project>.srt`, `mix.wav`, renders, `LISEZMOI.md` |
 
 Every step is cached on its inputs and parameters; re-running is cheap.
 
@@ -278,5 +283,6 @@ node dist/cli.js cut <project> --remove w12,w13               # edit the plan
 node dist/cli.js cut <project> --apply
 node dist/cli.js run rushs/x.mp4 --style cinematic            # continues to the exports
 node dist/cli.js step <project> beats|compose|audio|render|qa [--formats 9x16] [--force]
+node dist/cli.js opencut <project>                            # kit for a hand finish in OpenCut
 node dist/cli.js doctor
 ```

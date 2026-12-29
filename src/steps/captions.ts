@@ -147,7 +147,7 @@ export function buildCaptions(groups: Group[], style: Style, W: number, H: numbe
         font-family: "${style.fonts.caption}"; font-weight: ${look === "editorial" ? Math.max(700, style.fonts.captionWeight) : style.fonts.captionWeight}; line-height: 1.08; color: ${c.text};${cap.box
           ? ` background: ${c.panel}; padding: 0.16em 0.42em; border-radius: 0.28em;` : ""} }
       .cw { position: relative; z-index: 0; display: inline-block; white-space: nowrap; transform-origin: 50% 70%;
-        ${outline !== "0" ? `-webkit-text-stroke: ${outline} var(--sk, #000); paint-order: stroke fill; ` : ""}text-shadow: ${shadow};${reveal ? " opacity: 0;" : cap.animation === "karaoke" ? " opacity: 0.4;" : ""} }
+        ${outline !== "0" ? `--sk: #000; -webkit-text-stroke: ${outline} var(--sk); paint-order: stroke fill; ` : ""}text-shadow: ${shadow};${reveal ? " opacity: 0;" : cap.animation === "karaoke" ? " opacity: 0.4;" : ""} }
       .key { color: ${look === "minimal" ? c.text : c.accent}; font-size: ${cap.emphasis}em; line-height: 1; font-family: "${keyFont}";${cap.keyItalic ? " font-style: italic;" : ""}${look === "editorial" ? " font-weight: 700;" : ""}
         ${look === "bold" ? "text-shadow: 0 0.05em 0 #000, 0 0.1em 0 #000, 0 0.16em 0.35em rgba(0,0,0,0.5);" : ""} }
       .br { flex-basis: 100%; height: 0; }${look === "editorial" ? `

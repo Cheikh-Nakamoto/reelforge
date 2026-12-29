@@ -3,7 +3,7 @@
 /** Rough advance width per character (em) for the display faces, used to fit a word to the frame. */
 export const CHAR_EM: Record<string, number> = {
   "League Gothic": 0.4, Oswald: 0.5, "Archivo Black": 0.72, "Playfair Display": 0.58, Montserrat: 0.68,
-  Inter: 0.6, Poppins: 0.64, "EB Garamond": 0.5,
+  Inter: 0.6, Poppins: 0.64, "Jersey 10": 0.56, "EB Garamond": 0.5,
 };
 
 export const esc = (s: string) =>
