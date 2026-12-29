@@ -52,6 +52,9 @@ export const STOPWORDS = new Set(
   ).split(/\s+/),
 );
 
+/** Words that turn a claim around: a negated keyword or figure raises no graphic. Normalized. */
+export const NEGATIONS = new Set(["pas", "jamais", "aucun", "aucune", "sans", "rien", "ni", "plus", "not", "no", "never"]);
+
 /** A spoken quantity worth animating: digits ("30", "1 000", "50%") or a large French number word. */
 export function numericValue(text: string): number | null {
   const t = text.replace(/[\s  ]/g, "").replace(",", ".");

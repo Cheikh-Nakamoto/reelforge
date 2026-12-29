@@ -1,12 +1,13 @@
 import { graphicRun, keyCues } from "./cursor.js";
 import { z } from "zod";
 import type { Style } from "../lib/style.js";
-import { endsClause, norm, numericValue, STOPWORDS, type Word } from "../lib/words.js";
+import { endsClause, NEGATIONS, norm, numericValue, STOPWORDS, type Word } from "../lib/words.js";
 import { addEmojis, contextualGraphics, emphasize, pickScenes } from "./contextual.js";
 import { behindFxClashes, fxSound, proposeEffects } from "./effects.js";
 import type { MatteReport } from "./matte.js";
 import { proposeSpaces, schedule } from "./cards.js";
 import { proposeCamera, type RigTarget } from "./rig.js";
+import { findSeries, MAX_POINTS, seriesEnd } from "./series.js";
 import { wantsBrowser } from "./browser.js";
 import { defaultHero } from "./product.js";
 import { proposeTransitions, turning } from "./transitions.js";
@@ -30,7 +31,7 @@ export const BeatsSchema = z.object({
   })),
   mographs: z.array(z.object({
     id: z.string(),
-    kind: z.enum(["counter", "callout", "underline", "badge", "list", "question", "url", "compare", "definition", "cta", "hook"]),
+    kind: z.enum(["counter", "callout", "underline", "badge", "list", "question", "url", "compare", "definition", "cta", "hook", "chart"]),
     /** compare: [left, right]; definition: [term, meaning]; hook: title lines. */
     items: z.array(z.string()).optional(),
     start: z.number(), end: z.number(),
@@ -39,7 +40,20 @@ export const BeatsSchema = z.object({
     suffix: z.string().optional(),
     label: z.string().optional(),
     wordId: z.string().optional(),
-  })),
+    /**
+     * chart: the figures of one spoken series (`series.ts`), each appearing at its `at`. Only what was said: no
+     * computed rest. `label` above is its title.
+     */
+    chart: z.object({
+      form: z.enum(["line", "bar", "share"]),
+      unit: z.string().default(""),
+      points: z.array(z.object({
+        label: z.string(), value: z.number().finite(), at: z.number(), wordId: z.string().optional(),
+      })).min(2).max(MAX_POINTS),
+    }).refine((c) => c.form !== "share" || (c.points.every((p) => p.value >= 0) && c.points.some((p) => p.value > 0)), {
+      message: "Des parts (share) ne peuvent pas être négatives ni toutes nulles.",
+    }).optional(),
+  }).refine((m) => m.kind !== "chart" || m.chart, { message: "Un graphique `chart` demande un champ `chart` (form, unit, points)." })),
   sfx: z.array(z.object({ id: z.string(), kind: z.enum(["whoosh", "pop", "hit", "click", "key", "glitch"]), at: z.number() })),
   /** Cut-timeline instants of the jump cuts (where the rush was cut), for cut-synced framing changes. */
   cuts: z.array(z.number()).default([]),
@@ -247,7 +261,6 @@ export function scoreWords(words: Word[], rms: number[], windowSec = 0.05) {
   });
 }
 
-const NEGATIONS = new Set(["pas", "jamais", "aucun", "aucune", "sans", "rien", "ni", "plus", "not", "no", "never"]);
 
 const overlaps = (a: { start: number; end: number }, b: { start: number; end: number }, margin = 0) =>
   a.start < b.end + margin && b.start < a.end + margin;
@@ -298,6 +311,13 @@ export async function proposeBeats(
   if (style.captions.emphasis > 1) emphasize(captions, scores);
   if (style.captions.emojis) addEmojis(captions);
 
+  // ---- spoken series: their figures become one chart, whose time is reserved whole before anything else
+  const charts = style.mograph.enabled && style.mograph.numbers
+    ? findSeries(words).map((s) => ({ s, start: r(Math.max(0.1, s.points[0].at - 0.1)), end: r(Math.min(duration - 0.1, seriesEnd(s))) }))
+      // A rush that stops on its last figure leaves no time to read the chart: the counters say more.
+      .filter((c) => c.end - c.s.points[c.s.points.length - 1].at >= 1)
+    : [];
+
   // ---- words behind the subject
   const behind: Beats["behind"] = [];
   if (style.behind.enabled && style.behind.max > 0) {
@@ -319,6 +339,7 @@ export async function proposeBeats(
         const win = { start: r(s.word.start - 0.08), end: r(s.word.start - 0.08 + style.behind.hold) };
         if (!speakerFree(win.start, win.end)) continue;
         if (behind.some((b) => overlaps(win, b, style.behind.minGap))) continue;
+        if (charts.some((c) => overlaps(win, c, 0.3))) continue;
         if (checkWindow) {
           tries++;
           const mw = matteWindowFor(win);
@@ -346,7 +367,7 @@ export async function proposeBeats(
     ? contextualGraphics(words, duration, style, scores).filter((g) => g.kind === "url" || g.kind === "cta")
       .map((g) => ({ start: g.start, end: g.start + 1.3 }))
     : [];
-  const scenes = pickScenes(words, scores, duration, style, [...assembly.frames, ...behind, ...keep]);
+  const scenes = pickScenes(words, scores, duration, style, [...assembly.frames, ...behind, ...keep, ...charts]);
   // A graphic a scene cuts into is shortened to end as the scene starts (if 1 s of it remains), else dropped.
   const sceneFree = (a: { start: number; end: number }) => {
     const hit = scenes.find((s) => overlaps(a, s, 0.05));
@@ -360,6 +381,17 @@ export async function proposeBeats(
 
   // ---- motion graphics triggered by spoken words
   const mographs: Beats["mographs"] = [];
+  // A chart is never shortened (its last point would be missing): it takes its place first, or its counters come back.
+  const charted = new Set<string>();
+  for (const { s, start, end } of charts) {
+    if (mographs.some((m) => overlaps({ start, end }, m, style.mograph.minGap)) || scenes.some((x) => overlaps({ start, end }, x, 0.05))) continue;
+    const noun = /^[%€$]?$/.test(s.unit) ? undefined : s.unit;
+    mographs.push({
+      id: `mg${mographs.length}`, kind: "chart", start, end, text: s.points.map((p) => p.label).join(" · "),
+      ...(noun ? { label: noun } : {}), wordId: s.points[0].wordId, chart: { form: s.form, unit: s.unit, points: s.points.map((p) => ({ ...p, at: r(p.at) })) },
+    });
+    for (const id of s.wordIds) charted.add(id);
+  }
   // Contextual graphics first (a question, a URL, a comparison… says more than a keyword badge), then keywords.
   if (style.mograph.enabled && style.mograph.contextual) {
     for (const c of contextualGraphics(words, duration, style, scores).sort((a, b) => a.start - b.start)) {
@@ -374,6 +406,7 @@ export async function proposeBeats(
     words.forEach((w, i) => {
       const n = norm(w.text);
       let beat: Beats["mographs"][number] | null = null;
+      if (charted.has(w.id)) return;
       const value = style.mograph.numbers ? numericValue(w.text) : null;
       if (value !== null && value >= 2) {
         // Label: the next one or two content words ("30 jours", "50 % de marge").
@@ -422,7 +455,7 @@ export async function proposeBeats(
   const frames: Beats["frames"] = assembly.frames.map((f) => ({ ...f }));
   if (style.frame.reduceOn === "mographs") {
     for (const m of mographs) {
-      if (m.kind !== "counter" && m.kind !== "list" && m.kind !== "callout") continue;
+      if (m.kind !== "counter" && m.kind !== "list" && m.kind !== "callout" && m.kind !== "chart") continue;
       const win = { start: r(Math.max(0, m.start - 0.25)), end: r(Math.min(duration, m.end + 0.35)) };
       if (frames.some((f) => overlaps(win, f, 0.8)) || behind.some((b) => overlaps(win, b, 0.3))) continue;
       frames.push({ id: "", mode: "card", ...win, reason: `${m.kind} « ${m.text} »` });
@@ -501,6 +534,11 @@ export async function proposeBeats(
         sfx.push({ id: "", kind: "click", at: graphicRun({ kind: "cta", start: m.start, end: m.end, frame: { W: 1080, H: 1920 }, size: 80 }).click });
         continue;
       }
+      if (m.chart) {
+        // Each point lands on its word; figures closer than 0.3 s share one pop (`add`).
+        for (const p of m.chart.points) add("pop", p.at);
+        continue;
+      }
       add(m.kind === "counter" || m.kind === "hook" ? "hit" : "pop", m.start);
     }
     for (const f of fx) {
@@ -525,6 +563,10 @@ const r = (t: number) => Math.round(t * 1000) / 1000;
 /** Where a behind-word's whoosh peaks: as the word lands (its entrance runs 0.28–0.5 s). */
 export const behindWhooshAt = (start: number) => r(start + 0.1);
 
+const CHART_FORMS = { line: "courbe", bar: "barres", share: "parts" } as const;
+const chartSummary = (c: NonNullable<Beats["mographs"][number]["chart"]>) =>
+  `${CHART_FORMS[c.form]}${c.unit ? ` (${c.unit})` : ""} : ${c.points.map((p) => `${p.label} ${p.value} à ${p.at.toFixed(2)} s`).join(", ")}`;
+
 /** One-line-per-beat summary for the reviewer (LLM or human). */
 export function beatsSummary(b: Beats): string {
   const lines = [
@@ -535,7 +577,7 @@ export function beatsSummary(b: Beats): string {
   for (const s of b.scenes) lines.push(`  scène     ${s.start.toFixed(2)}–${s.end.toFixed(2)}  « ${s.words.map((w) => w.text).join(" ")} »${s.transition && s.transition !== "portal" ? ` · transition ${s.transition}` : ""}`);
   for (const f of b.frames) lines.push(`  cadre ${f.mode.padEnd(6)} ${f.start.toFixed(2)}–${f.end.toFixed(2)}  ${f.broll ? `sur ${f.broll.src} ` : ""}${f.reason ?? ""}`);
   for (const f of b.fx) lines.push(`  fx ${f.kind.padEnd(9)} ${f.at.toFixed(2)}–${(f.at + f.duration).toFixed(2)}  ${f.reason ?? ""}`);
-  for (const m of b.mographs) lines.push(`  ${m.kind.padEnd(9)} ${m.start.toFixed(2)}–${m.end.toFixed(2)}  « ${m.text} »${m.label ? ` / ${m.label}` : ""}`);
+  for (const m of b.mographs) lines.push(`  ${m.kind.padEnd(9)} ${m.start.toFixed(2)}–${m.end.toFixed(2)}  « ${m.text} »${m.label ? ` / ${m.label}` : ""}${m.chart ? ` · ${chartSummary(m.chart)}` : ""}`);
   for (const c of b.camera ?? []) lines.push(`  caméra ${c.move.padEnd(6)} ${c.at.toFixed(2)}–${(c.at + c.duration).toFixed(2)}  sur ${c.target} ${c.reason ?? ""}`);
   for (const sp of b.spaces ?? []) lines.push(`  espace    ${sp.start.toFixed(2)}–${sp.end.toFixed(2)}  ${sp.cards.length} cartes (${sp.cards.map((c) => `${c.kind} « ${c.text} »`).join(", ")}) ${sp.reason ?? ""}`);
   for (const d of b.devices ?? []) lines.push(`  appareil ${d.target} = ${d.kind}${d.url ? ` (${d.url})` : ""}`);

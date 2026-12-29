@@ -29,6 +29,12 @@ const matte = {
 
 const vertical = { width: 1080, height: 1920 };
 
+type Chart = NonNullable<Beats["mographs"][number]["chart"]>;
+const series = (form: Chart["form"], at: number): Chart => ({
+  form, unit: form === "share" ? "%" : "€",
+  points: [["janvier", 20], ["février", 30], ["mars", 50]].map(([label, value], k) => ({ label: label as string, value: value as number, at: at + 0.2 + k * 0.15 })),
+});
+
 test("every shipped style loads", () => {
   const names = listStyles().map((s) => s.name).sort();
   assert.deepEqual(names, ["cinematic", "reel-dynamique", "tech-explainer"]);
@@ -66,6 +72,13 @@ test("jump cuts alternate framing, skipping slivers", () => {
   const html = buildHtml({ beats: { ...beats, behind: [], cuts: [2.5, 2.9, 6] }, style, format: FORMATS["9x16"], src: vertical, matte, hasCutout: false });
   const sets = [...html.matchAll(/tl\.set\("\.cam", \{ scale: ([\d.]+) \}, ([\d.]+)\)/g)].map((m) => [Number(m[2]), Number(m[1])]);
   assert.deepEqual(sets, [[0, 1], [2.9, style.motion.jumpZoom], [6, 1]]);
+});
+
+test("a graphic starts below the letterbox bar, never under it", () => {
+  const html = buildHtml({ beats, style: loadStyle("cinematic"), format: FORMATS["16x9"], src: vertical, matte, hasCutout: true });
+  const bar = Number(html.match(/id="lb-top"[^>]*height:(\d+)px/)?.[1]);
+  const top = Number(html.match(/class="mg-pos"[^>]*;top:(\d+)px/)?.[1]);
+  assert.ok(bar > 0 && top > bar, `graphic at ${top} px, bar down to ${bar} px`);
 });
 
 test("letterbox only on landscape exports", () => {
@@ -182,9 +195,9 @@ test("a scene arrives and leaves as an inverse zoom-through, blurred on its wrap
 });
 
 test("graphics perform, then leave: no idle loop on any of them", () => {
-  const kinds = ["counter", "callout", "underline", "badge", "list", "question", "url", "compare", "definition", "cta", "hook"] as const;
+  const kinds = ["counter", "callout", "underline", "badge", "list", "question", "url", "compare", "definition", "cta", "hook", "chart"] as const;
   const mographs: Beats["mographs"] = kinds.map((kind, i) => ({
-    id: `mg${i}`, kind, start: 0.2 + i * 0.85, end: 0.95 + i * 0.85, text: "go", value: kind === "counter" ? 5 : undefined,
+    id: `mg${i}`, kind, start: 0.2 + i * 0.85, end: 0.95 + i * 0.85, text: "go", value: kind === "counter" ? 5 : undefined, chart: kind === "chart" ? series("bar", 0.2 + i * 0.85) : undefined,
   }));
   for (const { name } of listStyles()) {
     const html = buildHtml({ beats: { ...beats, behind: [], mographs }, style: loadStyle(name), format: FORMATS["9x16"], src: vertical, matte, hasCutout: false });
@@ -193,9 +206,9 @@ test("graphics perform, then leave: no idle loop on any of them", () => {
 });
 
 test("graphics leave in the current: a partial leftward slide that accelerates, fading out just before the cut, never a plain fade", () => {
-  const kinds = ["counter", "callout", "underline", "badge", "list", "question", "url", "compare", "definition", "cta", "hook"] as const;
+  const kinds = ["counter", "callout", "underline", "badge", "list", "question", "url", "compare", "definition", "cta", "hook", "chart"] as const;
   const mographs: Beats["mographs"] = kinds.map((kind, i) => ({
-    id: `mg${i}`, kind, start: 0.2 + i * 0.85, end: 0.95 + i * 0.85, text: "go", value: kind === "counter" ? 5 : undefined,
+    id: `mg${i}`, kind, start: 0.2 + i * 0.85, end: 0.95 + i * 0.85, text: "go", value: kind === "counter" ? 5 : undefined, chart: kind === "chart" ? series("bar", 0.2 + i * 0.85) : undefined,
   }));
   for (const [fmt, travel] of [["9x16", 130], ["16x9", 230]] as const) {
     for (const { name } of listStyles()) {
@@ -469,9 +482,9 @@ test("a frame reduction edited over a behind-word drops the word, not the frame,
 // Every branch that writes a tween: all graphics, a scene, a phone, the effects, a behind-word, captions with a key
 // word and an emoji. Each shipped style, then every caption and behind-word animation and caption look on top of it.
 function everyTween(style: ReturnType<typeof loadStyle>, fmt: "9x16" | "16x9") {
-  const kinds = ["counter", "callout", "underline", "badge", "list", "question", "url", "compare", "definition", "cta", "hook"] as const;
+  const kinds = ["counter", "callout", "underline", "badge", "list", "question", "url", "compare", "definition", "cta", "hook", "chart"] as const;
   const mographs: Beats["mographs"] = kinds.map((kind, i) => ({
-    id: `mg${i}`, kind, start: 0.2 + i * 0.85, end: 0.95 + i * 0.85, text: "un deux trois", value: kind === "counter" ? 5 : undefined,
+    id: `mg${i}`, kind, start: 0.2 + i * 0.85, end: 0.95 + i * 0.85, text: "un deux trois", value: kind === "counter" ? 5 : undefined, chart: kind === "chart" ? series("bar", 0.2 + i * 0.85) : undefined,
     items: kind === "compare" ? ["A", "B"] : kind === "hook" ? ["un", "deux"] : kind === "definition" ? ["mot", "sens"] : undefined,
   }));
   const fx: Beats["fx"] = (["shake", "zoomPunch", "whip", "flash", "strobe", "ladder", "lightLeak", "colorPop"] as const)
@@ -609,4 +622,19 @@ test("under a colour pop the plate has its grey copy on the pop's cues, so the s
   assert.match(html, /tl\.set\("#plate-bw-wrap", \{ opacity: 1 \}, 2\)/);
   assert.match(html, /tl\.set\("#plate-bw-wrap", \{ opacity: 0 \}, 3\.6\)/);
   assert.doesNotMatch(buildHtml(orbitIn), /plate-bw\.mp4/);
+});
+
+test("a chart is drawn in its panel for each form, sized to leave the head and the captions free", () => {
+  for (const form of ["line", "bar", "share"] as const) {
+    for (const fmt of ["9x16", "16x9"] as const) {
+      const html = buildHtml({
+        beats: { ...beats, behind: [], mographs: [{ id: "mg0", kind: "chart", start: 5, end: 9, text: "x", label: "abonnés", chart: series(form, 5) }] },
+        style: loadStyle("reel-dynamique"), format: FORMATS[fmt], src: vertical, matte, hasCutout: false,
+      });
+      assert.match(html, /<div class="panel"><svg[^>]*class="chart"/, `${form} ${fmt}`);
+      for (const v of ["20", "30", "50"]) assert.match(html, new RegExp(`<text[^>]*>[^<]*${v}`), `${form} ${fmt}: ${v} is written`);
+      assert.match(html, /tl\.\w+\("#mg0 \./, "driven by the page's one timeline");
+      assert.doesNotMatch(html, /undefined|NaN/, `${form} ${fmt}`);
+    }
+  }
 });

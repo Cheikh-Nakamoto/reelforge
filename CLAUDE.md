@@ -179,6 +179,14 @@ films/<name>/           hand-made films with no rush (music only): setup, storyb
    are only announced; revisit when they ship. Never bundled or launched by studio: its production build loads an
    analytics script (decision 17). The return is a new rush, not an edit of `cutplan.json`: clips reordered by hand do
    not fit a plan that only moves forward in time.
+27. **Spoken series become charts: D3 for the maths, GSAP for the motion** (the maintainer's call, 2026-12-29).
+   `series.ts` reads several figures of one unit, each with its own spoken label, and `chart.ts` draws them as SVG: a
+   line for dates, bars for a comparison, a ring when percentages make a whole. A chart states facts, so a doubt gives
+   nothing (the counters stay) and no value, total or missing share is ever computed. The axis starts at zero, one accent
+   marks one point, every point carries its name and figure (no legend), and it appears when its number is spoken.
+   `d3-scale` and `d3-shape` only run in Node, exact versions; no `d3-selection` or `d3-transition`, whose clock a seek
+   does not control. Text is measured by an estimated width per font, tested against overlaps: HyperFrames' `check` and
+   a look at the frames stay the judge.
 
 ## HyperFrames contract (the parts that bit us)
 

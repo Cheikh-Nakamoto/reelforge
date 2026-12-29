@@ -216,7 +216,7 @@ server.registerTool("studio_produce", {
 server.registerTool("studio_beats", {
   description:
     "Review or edit the motion design plan (beats.json): caption groups, 1–3 words behind the subject, motion " +
-    "graphics (counter, callout, underline, badge, list) and sfx cues, all in cut-timeline seconds. " +
+    "graphics (counter, callout, underline, badge, list, chart) and sfx cues, all in cut-timeline seconds. " +
     "`action: propose` computes it (background job: mattes candidate windows), `show` returns it, `set` replaces it " +
     "with your edited JSON (validated).",
   inputSchema: {

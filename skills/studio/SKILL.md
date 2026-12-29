@@ -71,6 +71,10 @@ the user can select (`/mcp__studio__demo-produit`, `/mcp__studio__questionnaire`
    - contextual graphics: `hook` (opening title: two words that say what the video is about; rewrite `items` if the
      pick is weak), `url` (typed address bar), `question`, `compare` (A vs B), `definition`, `cta` (last third).
      Drop any that misreads the sentence;
+   - `chart` (several spoken figures of one unit: `form` line, bar or share, `unit`, `points`): check every label and
+     value against the transcript, a misheard figure is a false fact on screen. Wrong pairing you cannot settle from the
+     words: delete the chart. Never add a point that is not spoken. `title` is optional: a few words that say what is
+     measured;
    - caption key words (`emphasis`, index in the group) and `emoji`: one per group at most, never on a sad or
      serious sentence. Groups are 2–3 words: keep them short, merge only a word left alone that reads wrong.
      The look comes from the style (`captions.look`: bold, pill, editorial, minimal; `captions.animation`: pop,

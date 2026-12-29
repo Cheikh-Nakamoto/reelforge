@@ -92,3 +92,60 @@ test("a click is never buried under another cue: the other cue moves before it",
   assert.equal(sfx[2].at, 15.93, "typing ticks stay");
   assert.equal(sfx[3].at, 20);
 });
+
+const GROWTH = "Bon alors en 2022 on était à 10 % , en 2023 à 25 % , et en 2024 à 60 % . Voilà la suite de cette histoire avec beaucoup de mots";
+
+test("a spoken series becomes one chart that replaces its counters", async () => {
+  const { BeatsSchema, beatsSummary } = await import("../src/steps/beats.js");
+  const words = W(GROWTH);
+  const b = await proposeBeats(words, [], 14, tech(), null);
+  const charts = b.mographs.filter((m) => m.kind === "chart");
+  assert.equal(charts.length, 1);
+  assert.equal(b.mographs.filter((m) => m.kind === "counter").length, 0);
+  const { chart, start, end } = charts[0];
+  assert.equal(chart!.form, "line");
+  assert.deepEqual(chart!.points.map((p) => p.value), [10, 25, 60]);
+  // Nothing is invented: every point is a spoken word.
+  for (const p of chart!.points) assert.ok(words.some((w) => w.id === p.wordId), p.label);
+  assert.ok(start <= chart!.points[0].at && start > chart!.points[0].at - 0.3);
+  assert.ok(end >= chart!.points[2].at + 2, "time to read the whole chart");
+  // Each point pops on its word, and the shot makes room as for a counter.
+  for (const p of chart!.points) assert.ok(b.sfx.some((s) => Math.abs(s.at - p.at) < 0.05), `pop at ${p.at}`);
+  assert.ok(b.frames.some((f) => f.mode === "card" && f.start <= start && f.end >= start));
+  assert.match(beatsSummary(b), /courbe \(%\) : 2022 10 .*2024 60/);
+  assert.ok(BeatsSchema.safeParse(b).success);
+});
+
+test("a lone figure stays a counter, and a chart cut short falls back to counters", async () => {
+  const lone = await proposeBeats(W("Bon alors en 2024 on était à 60 % de part de marché dans le pays entier"), [], 10, tech(), null);
+  assert.ok(!lone.mographs.some((m) => m.kind === "chart"));
+  assert.ok(lone.mographs.some((m) => m.kind === "counter"));
+  const words = W("Bon alors en 2022 on était à 10 % , en 2023 à 25 % , et en 2024 à 60 %");
+  const cut = await proposeBeats(words, [], words.at(-1)!.end + 0.2, tech(), null);
+  assert.ok(!cut.mographs.some((m) => m.kind === "chart"), "no time left to read it");
+  assert.ok(cut.mographs.some((m) => m.kind === "counter"));
+});
+
+test("a chart is never crossed by a scene, a behind-word or another graphic", async () => {
+  const { loadStyle } = await import("../src/lib/style.js");
+  for (const name of ["tech-explainer", "reel-dynamique", "cinematic"]) {
+    const b = await proposeBeats(W(GROWTH), [], 14, loadStyle(name), null);
+    const c = b.mographs.find((m) => m.kind === "chart");
+    if (!c) continue;
+    for (const x of [...b.scenes, ...b.behind, ...b.mographs.filter((m) => m !== c)]) {
+      assert.ok(x.end <= c.start || x.start >= c.end, `${name}: ${JSON.stringify(x)}`);
+    }
+  }
+});
+
+test("a hand-written chart is checked: no missing data, no negative share; an old plan still reads", async () => {
+  const { BeatsSchema } = await import("../src/steps/beats.js");
+  const old = JSON.parse(JSON.stringify(await proposeBeats(W("Bon alors on a fait 60 % de mieux que le mois dernier"), [], 8, tech(), null)));
+  assert.ok(BeatsSchema.safeParse(old).success);
+  const at = (chart: unknown) => BeatsSchema.safeParse({ ...old, mographs: [{ id: "mg0", kind: "chart", start: 1, end: 5, text: "x", chart }] }).success;
+  const pts = (...v: number[]) => v.map((value, i) => ({ label: `p${i}`, value, at: 1 + i }));
+  assert.ok(at({ form: "bar", unit: "€", points: pts(13, 11) }));
+  assert.ok(!at(undefined));
+  assert.ok(!at({ form: "bar", unit: "€", points: pts(13) }));
+  assert.ok(!at({ form: "share", unit: "%", points: pts(-10, 60) }));
+});

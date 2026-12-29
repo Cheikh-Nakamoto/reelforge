@@ -30,6 +30,12 @@ test("pill: the spoken word sits on the pill until the next word starts", () => 
   assert.match(tl, /tl\.set\("#cap0w1", \{ color: "#0b0b0f", textShadow: "none", "--sk": "transparent" \}, 0\.4\);/, "dark text on a light accent");
 });
 
+test("the outline has a declared colour: GSAP reads it, so seeking back before the pill restores it", () => {
+  // As a mere var() fallback it read as transparent, and a frame seen after a later one lost its outline.
+  const { css } = build("tech-explainer", [{ id: "cap0", start: 0, end: 1.6, words: words("un site web") }]);
+  assert.match(css, /\.cw \{[^}]*--sk: #000;/);
+});
+
 test("slam reveals words in order as they are spoken", () => {
   const { css, tl } = build("reel-dynamique", [{ id: "cap0", start: 0, end: 1, words: words("vraiment rapide") }]);
   assert.match(css, /\.cw \{[^}]*opacity: 0;/);

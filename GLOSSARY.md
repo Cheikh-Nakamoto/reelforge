@@ -41,6 +41,11 @@ _Avoid_: product (a physical object: not supported, the product is always the ap
 **Turn** (3D transition): the hand-over between the rush and a typography scene as two faces of one solid
 (`scenes[].transition`: cube, flip, stack; `portal` is the Z crossing). The rush turns on `.shake`, hidden while the scene is on.
 
+**Series**: two to eight figures of one unit said one after the other, each with its own label (« en 2022 on était à 10 %, en
+2023 à 25 % »). `series.ts` finds it and `beats.ts` makes it one **chart** (`beats.mographs`, kind `chart`: line, bars or
+shares) instead of one counter per figure. A chart shows only what was said, never a computed rest.
+_Avoid_: series for episodes of a channel; graph.
+
 **Correction round**: one pass of fixes after a QA review, ended by a new render and a new QA.
 
 ## Work
