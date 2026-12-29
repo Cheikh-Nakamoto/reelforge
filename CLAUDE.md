@@ -172,6 +172,13 @@ films/<name>/           hand-made films with no rush (music only): setup, storyb
    Earshot (pykeio/earshot, MIT OR Apache-2.0, neural VAD, no npm package) is prototyped outside `src/` on real noisy
    rushes first; if it wins it is an optional complement to `findSilences`, which stays the deterministic default
    (decision 4).
+26. **OpenCut by files, outside studio** (OpenCut asked for by the maintainer, 2026-12-29; the file bridge is a proposal, to confirm). `opencut.ts` exports an applied cut to
+   `work/<project>/opencut/` for a hand finish: plans re-encoded on frame boundaries (a stream copy starts on keyframes,
+   so plans would overlap), SRT, and the mix and renders only if their step is still valid. Files, because OpenCut
+   classic (MIT, archived) keeps its projects in IndexedDB with no project import, and the rewrite's editor API and MCP
+   are only announced; revisit when they ship. Never bundled or launched by studio: its production build loads an
+   analytics script (decision 17). The return is a new rush, not an edit of `cutplan.json`: clips reordered by hand do
+   not fit a plan that only moves forward in time.
 
 ## HyperFrames contract (the parts that bit us)
 

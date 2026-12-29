@@ -39,6 +39,11 @@ Recognition 2020).
 - Not used, on licence grounds: Remotion (company licence above three people), RobustVideoMatting (GPL-3.0),
   MODNet weights (CC BY-NC-SA), BRIA RMBG (non-commercial / paid).
 
+## Works with, not included
+
+- [OpenCut classic](https://github.com/opencut-app/opencut-classic) (MIT): a browser editor the user installs on their
+  own. `studio opencut` writes standard MP4, WAV and SRT files for it; no OpenCut code is copied or linked.
+
 ## Music and sound effects
 
 The repository ships no audio. `scripts/fetch-sfx.sh` downloads a sound-effects library into `assets/sfx/`

@@ -15,6 +15,7 @@ import { analyzeReference, cachedReference, overridesFrom } from "./reference.js
 import { AssemblySchema, buildAssembly } from "./assembly.js";
 import { getJob, projectJobs, startJob, type Job } from "./jobs.js";
 import { logEvent, summarizeArgs } from "./events.js";
+import { exportOpenCut } from "./opencut.js";
 import { continuePipeline, createProject, listProjects, openProject, runQa, status, writeDefaultTickets } from "./pipeline.js";
 import { proposeTickets, setTickets, showTickets, ticketClose, ticketNext, type TicketInput } from "./tickets.js";
 import { Project, ROOT, readJson } from "./lib/project.js";
@@ -120,6 +121,17 @@ server.registerTool("studio_create_project", {
     return { project: name, next: "studio_cut_review" };
   });
   return json({ project: name, ...jobView(job), brief: r?.prompt, next: "Poll studio_status, then studio_cut_review. Follow the brief." });
+}));
+
+server.registerTool("studio_opencut", {
+  description:
+    "Export an applied cut for hand editing in OpenCut (a separate browser editor the user runs): numbered plans, SRT " +
+    "captions, the mix and the finished renders when they are current, and a readme, in work/<project>/opencut/. Only when the user " +
+    "wants to retouch by hand. What they export from OpenCut comes back as a new rush (studio_create_project).",
+  inputSchema: { project: ProjectArg },
+}, safe("studio_opencut", async (a) => {
+  const { project, style } = openProject(a.project);
+  return json(await exportOpenCut(project, style));
 }));
 
 server.registerTool("studio_status", {

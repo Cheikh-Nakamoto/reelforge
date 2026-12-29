@@ -2,6 +2,7 @@
 import { parseArgs } from "node:util";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { exportOpenCut } from "./opencut.js";
 import { continuePipeline, createProject, listProjects, openProject, runQa, status, writeDefaultTickets } from "./pipeline.js";
 import { proposeTickets, showTickets, ticketClose, ticketNext } from "./tickets.js";
 import { doctor, formatChecks } from "./doctor.js";
@@ -45,6 +46,9 @@ const HELP = `studio — rushs face caméra → vidéos montées (100 % local)
   studio assets <projet> search <video|sound> <mots…> | pick <id> [--note "…"]
       Cherche des vidéos (Pixabay, B-roll humain) ou des sons (Freesound, CC0/BY) ; seuls les mots partent.
       pick télécharge le média une fois et l'écrit dans work/<projet>/assets.json (PIXABAY_KEY, FREESOUND_KEY).
+  studio opencut <projet>
+      Exporte la coupe validée pour une retouche à la main dans OpenCut (éditeur séparé, dans le navigateur) :
+      plans numérotés, sous-titres SRT, mix et rendus, dans work/<projet>/opencut/ (voir son LISEZMOI.md).
   studio serve [--port 4600]
       Tableau de bord local (127.0.0.1) : étapes, plan de coupe, motion design, journal de Claude, QA.
   studio styles | projects | doctor
@@ -94,7 +98,7 @@ async function main() {
   // Every CLI run goes to the project's journal too (dashboard), with the command that started it.
   const projName = cmd === "run" && args[0] ? o.name ?? Project.nameFromSource(args[0])
     : cmd === "assemble" && args[0] && existsSync(args[0]) ? loadAssemblySpec(args[0]).name
-    : ["cut", "step", "status", "fix", "recipe-save", "tickets", "assets"].includes(cmd ?? "") ? args[0] : undefined;
+    : ["cut", "step", "status", "fix", "recipe-save", "tickets", "assets", "opencut"].includes(cmd ?? "") ? args[0] : undefined;
   const log = projName ? journaled(projName, "cli", baseLog) : baseLog;
   if (projName && cmd !== "status") logEvent(projName, { kind: "tool", source: "cli", tool: `studio ${cmd}`, args: process.argv.slice(3), message: `studio ${process.argv.slice(2).join(" ")}` });
   const quality = o.quality as "draft" | "standard" | "high" | undefined;
@@ -240,6 +244,12 @@ async function main() {
         const n = ticketNext(name);
         console.log(n.id !== null ? n.markdown : n.reason);
       } else console.log(showTickets(name));
+      return;
+    }
+    case "opencut": {
+      const { project, style } = openProject(need(args[0], "projet"));
+      const kit = await exportOpenCut(project, style);
+      console.log(`${kit.plans.length} plans, ${[kit.captions, kit.mix, ...kit.renders].filter(Boolean).join(", ")}\n→ ${kit.dir}`);
       return;
     }
     case "status":

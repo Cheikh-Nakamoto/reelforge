@@ -88,6 +88,9 @@ it, drive studio from the CLI or from a client running a local model.
   to 9:16 around the subject.
 - **QA**: one contact sheet per export (1 frame per second, timestamps), loudness and true peak, HyperFrames
   `lint`/`check`, and a `receipt.json` of every version, model and parameter used.
+- **Hand finish in OpenCut**: `studio opencut <project>` exports the reviewed cut as numbered clips, SRT captions,
+  the mix and the renders, ready to import into [OpenCut](https://github.com/opencut-app/opencut-classic), a separate
+  MIT browser editor.
 
 ## Styles
 
@@ -177,7 +180,7 @@ claude mcp add studio -- node /path/to/studio/dist/mcp.js
 
 Then: *"Monte rushs/my-video.mp4 en style reel-dynamique."* Tools: `studio_create_project`, `studio_cut_review`,
 `studio_cut_apply`, `studio_beats`, `studio_produce`, `studio_step`, `studio_qa`, `studio_status`,
-`studio_reference`, `studio_doctor`, `studio_list_styles`, `studio_list_projects`.
+`studio_reference`, `studio_opencut`, `studio_doctor`, `studio_list_styles`, `studio_list_projects`.
 
 ## Known limits
 
@@ -189,6 +192,9 @@ Then: *"Monte rushs/my-video.mp4 en style reel-dynamique."* Tools: `studio_creat
   does not read captions (no OCR): pick the caption look from the reference's frames.
 - Speech recognition can miss or mis-hear hesitations ("euh" heard as a word); the agent review of the cut plan is
   where they are caught.
+- OpenCut is not bundled and has no project import, so the export is one way: a video edited there comes back as a new
+  rush. Its rewrite is not usable yet and the classic version is archived; run it locally, because its production
+  build loads an analytics script (`cdn.databuddy.cc`).
 - Tested in French only so far, on a synthetic fixture; real-footage tests are in progress. Other languages
   Parakeet covers should transcribe, but the filler, restart and stop-word lexicons in `src/lib/words.ts` are
   French.

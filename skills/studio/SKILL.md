@@ -267,6 +267,7 @@ render).
 | 06-audio | `voice.wav`, `mix.wav`, `audio.json` |
 | 07-render | `<project>_16x9.mp4`, `<project>_9x16.mp4`, `receipt.json` (versions, models, style hash) |
 | 08-qa | `sheet_*.png`, `qa.json`, `qa.md` |
+| opencut | on request (`studio_opencut`): `plans/01.mp4`…, `cut.mp4`, `<project>.srt`, `mix.wav`, renders, `LISEZMOI.md` |
 
 Every step is cached on its inputs and parameters; re-running is cheap.
 
@@ -278,5 +279,6 @@ node dist/cli.js cut <project> --remove w12,w13               # edit the plan
 node dist/cli.js cut <project> --apply
 node dist/cli.js run rushs/x.mp4 --style cinematic            # continues to the exports
 node dist/cli.js step <project> beats|compose|audio|render|qa [--formats 9x16] [--force]
+node dist/cli.js opencut <project>                            # kit for a hand finish in OpenCut
 node dist/cli.js doctor
 ```
